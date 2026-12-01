@@ -1,7 +1,7 @@
 // Tiny router for the /api endpoints. Runs as a Cloudflare Pages Function.
 
 import { getSessionUser } from './auth.js';
-import { ensureSchema } from './db.js';
+import { ensureSchema, useMemberships } from './db.js';
 import account from './routes/account.js';
 import files from './routes/files.js';
 import misc from './routes/misc.js';
@@ -16,7 +16,7 @@ function route(method, pattern, handler, opts = {}) {
   const re = new RegExp(
     '^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '/?$',
   );
-  routes.push({ method, re, keys, handler, isPublic: !!opts.public });
+  routes.push({ method, re, keys, handler, isPublic: !!opts.public, anyWs: !!opts.anyWs });
 }
 
 account(route);
@@ -52,6 +52,9 @@ export async function handle(request, env, ctx) {
 
     c.user = await getSessionUser(c);
     if (!found.isPublic && !c.user) throw new HttpError(401, 'Please sign in');
+    // The app says which workspace it's looking at; we check you belong to it.
+    await useMemberships(c, request.headers.get('x-bench-workspace'));
+    if (c.user && !found.isPublic && !found.anyWs && !c.ws) throw new HttpError(403, 'You’re not in any workspace');
 
     const res = await found.handler(c);
     if (c.refreshCookie && !res.headers.has('set-cookie')) {

@@ -34,12 +34,29 @@ export const activeMembers = () => members().filter((m) => !m.disabled);
 export const member = (id) => members().find((m) => m.id === id);
 export const firstName = (id) => (member(id)?.name || 'Someone').split(/\s+/)[0];
 export const settings = () => state.session?.settings || {};
+export const workspace = () => state.session?.workspace;
 
 export async function loadSession() {
   const s = await get('/session');
-  if (s.user) setState({ session: s, needsSetup: false });
-  else setState({ session: null, needsSetup: !!s.needs_setup });
+  if (s.user) {
+    if (s.workspace) setPref('ws', s.workspace.id);
+    setState({ session: s, needsSetup: false });
+  } else setState({ session: null, needsSetup: !!s.needs_setup });
   return s;
+}
+
+// Move the whole app to another workspace. `stay` keeps the current page
+// (used when you open a link to something that lives in another workspace).
+export async function switchWorkspace(id, { stay = false } = {}) {
+  if (workspace()?.id === id) return;
+  setPref('ws', id);
+  lastLatest = 0;
+  setState({ views: [], milestones: [], specs: [] });
+  await loadSession();
+  await refreshLists().catch(() => {});
+  setState((s) => ({ tick: s.tick + 1 }));
+  pollPulse();
+  if (!stay) go(ticketsUrl('status:open'));
 }
 
 export async function refreshLists() {
@@ -57,8 +74,8 @@ export async function pollPulse() {
   if (!state.session) return;
   try {
     const p = await get('/pulse');
-    const changed = lastLatest && p.latest !== lastLatest;
-    lastLatest = p.latest;
+    const changed = lastLatest && p.latest !== lastLatest && p.workspace_id === workspace()?.id;
+    lastLatest = p.workspace_id === workspace()?.id ? p.latest : 0;
     setState({ pulse: p });
     if (changed) {
       loadSession().catch(() => {});

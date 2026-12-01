@@ -125,6 +125,17 @@ textarea { resize: vertical; line-height: 1.5; }
 .brand-text span { font-size: 12px; color: var(--ink-soft); }
 .brand.small { gap: 7px; padding: 0; }
 .brand.small strong { font: 600 17px var(--serif); }
+.topbar-ws { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); font-size: 13px; padding-left: 8px; margin-left: 2px; border-left: 1px solid var(--rule); }
+.brand.small { min-width: 0; }
+.ws-switch { position: relative; }
+.ws-switch > .brand { width: 100%; border: 0; background: none; cursor: pointer; text-align: left; border-radius: var(--r); padding: 6px; color: var(--ink); }
+.ws-switch > .brand:hover { background: var(--wash); }
+.ws-switch .brand-text { flex: 1; min-width: 0; }
+.ws-switch .brand-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-chevron { color: var(--ink-faint); }
+.ws-menu { left: 0; right: 0; min-width: 0; }
+.ws-check { display: inline-flex; width: 16px; flex: none; }
+.menu-sep { height: 1px; margin: 4px 0; background: var(--rule-faint); }
 .new-btn { width: 100%; height: 34px; }
 
 .nav { display: flex; flex-direction: column; gap: 1px; }

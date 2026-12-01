@@ -3,18 +3,23 @@
 // When everyone has signed the current version the spec becomes "Agreed";
 // editing it afterwards sends it back to "Review".
 
-import { getMembers, logActivity } from '../db.js';
+import { getMembers, logActivity, own } from '../db.js';
 import { HttpError, SPEC_STATUSES, all, bad, first, has, id, json, notFound, now, oneOf, readJson, run, str } from '../util.js';
 import { filesFor } from './files.js';
 
-async function getSpec(db, specId) {
-  const s = await first(db, `SELECT * FROM specs WHERE id = ?`, specId);
-  if (!s) throw notFound('That spec doesn’t exist (it may have been deleted)');
-  return s;
+async function getSpec(c, specId) {
+  return own(c, await first(c.env.DB, `SELECT * FROM specs WHERE id = ?`, specId), 'That spec');
 }
 
-async function maybeAgree(db, spec) {
-  const members = (await getMembers(db)).filter((m) => !m.disabled);
+// A spec linked from a demo has to be in the same workspace.
+async function specHere(c, specId) {
+  const s = await first(c.env.DB, `SELECT id FROM specs WHERE id = ? AND workspace_id = ?`, specId, c.ws.id);
+  if (!s) throw notFound('That spec isn’t in this workspace');
+}
+
+async function maybeAgree(c, spec) {
+  const db = c.env.DB;
+  const members = (await getMembers(db, c.ws.id)).filter((m) => !m.disabled);
   const signed = await all(db, `SELECT user_id FROM signoffs WHERE spec_id = ? AND version = ?`, spec.id, spec.version);
   const ids = new Set(signed.map((s) => s.user_id));
   if (members.length && members.every((m) => ids.has(m.id)) && ['draft', 'review'].includes(spec.status)) {
@@ -24,10 +29,8 @@ async function maybeAgree(db, spec) {
   return false;
 }
 
-async function getDemo(db, demoId) {
-  const d = await first(db, `SELECT * FROM demos WHERE id = ?`, demoId);
-  if (!d) throw notFound('That demo doesn’t exist (it may have been deleted)');
-  return d;
+async function getDemo(c, demoId) {
+  return own(c, await first(c.env.DB, `SELECT * FROM demos WHERE id = ?`, demoId), 'That demo');
 }
 
 export default function (route) {
@@ -40,8 +43,8 @@ export default function (route) {
           (SELECT COUNT(*) FROM tickets t WHERE t.spec_id = s.id AND t.status IN ('done','wontdo')) AS ticket_closed,
           (SELECT COUNT(*) FROM demos d WHERE d.spec_id = s.id) AS demo_count,
           (SELECT COUNT(*) FROM comments c WHERE c.parent_type = 'spec' AND c.parent_id = s.id) AS comment_count
-        FROM specs s ORDER BY CASE s.status WHEN 'shipped' THEN 1 ELSE 0 END, s.updated_at DESC`),
-      all(db, `SELECT spec_id, user_id, version FROM signoffs`),
+        FROM specs s WHERE s.workspace_id = ? ORDER BY CASE s.status WHEN 'shipped' THEN 1 ELSE 0 END, s.updated_at DESC`, c.ws.id),
+      all(db, `SELECT g.spec_id, g.user_id, g.version FROM signoffs g JOIN specs s ON s.id = g.spec_id WHERE s.workspace_id = ?`, c.ws.id),
     ]);
     for (const s of specs) s.signoffs = signoffs.filter((x) => x.spec_id === s.id);
     return json({ specs });
@@ -55,17 +58,17 @@ export default function (route) {
     const body = String(b.body ?? '').slice(0, 200000);
     const t = now();
     const row = await first(db,
-      `INSERT INTO specs (title, body, status, version, created_by, updated_by, created_at, updated_at) VALUES (?, ?, 'draft', 1, ?, ?, ?, ?) RETURNING id`,
-      title, body, c.user.id, c.user.id, t, t);
+      `INSERT INTO specs (workspace_id, title, body, status, version, created_by, updated_by, created_at, updated_at) VALUES (?, ?, ?, 'draft', 1, ?, ?, ?, ?) RETURNING id`,
+      c.ws.id, title, body, c.user.id, c.user.id, t, t);
     await run(db, `INSERT INTO spec_versions (spec_id, version, title, body, user_id, created_at) VALUES (?, 1, ?, ?, ?, ?)`,
       row.id, title, body, c.user.id, t);
     await logActivity(c, { verb: 'created', type: 'spec', targetId: row.id, title });
-    return json({ spec: await getSpec(db, row.id) });
+    return json({ spec: await getSpec(c, row.id) });
   });
 
   route('GET', '/api/specs/:id', async (c) => {
     const db = c.env.DB;
-    const spec = await getSpec(db, id(c.params.id));
+    const spec = await getSpec(c, id(c.params.id));
     const [signoffs, versions, tickets, demos, comments, files] = await Promise.all([
       all(db, `SELECT user_id, version, created_at FROM signoffs WHERE spec_id = ?`, spec.id),
       all(db, `SELECT id, version, title, user_id, created_at FROM spec_versions WHERE spec_id = ? ORDER BY version DESC`, spec.id),
@@ -79,6 +82,7 @@ export default function (route) {
   });
 
   route('GET', '/api/specs/:id/versions/:version', async (c) => {
+    await getSpec(c, id(c.params.id));
     const v = await first(c.env.DB, `SELECT * FROM spec_versions WHERE spec_id = ? AND version = ?`, id(c.params.id), id(c.params.version));
     if (!v) throw notFound('Version not found');
     return json({ version: v });
@@ -86,7 +90,7 @@ export default function (route) {
 
   route('PATCH', '/api/specs/:id', async (c) => {
     const db = c.env.DB;
-    const spec = await getSpec(db, id(c.params.id));
+    const spec = await getSpec(c, id(c.params.id));
     const b = await readJson(c);
     const title = has(b, 'title') ? str(b.title, 200) : spec.title;
     const body = has(b, 'body') ? String(b.body ?? '').slice(0, 200000) : spec.body;
@@ -109,41 +113,41 @@ export default function (route) {
     }
     if (has(b, 'status')) {
       const status = oneOf(b.status, SPEC_STATUSES, 'status');
-      const current = (await getSpec(db, spec.id)).status;
+      const current = (await getSpec(c, spec.id)).status;
       if (status !== current) {
         await run(db, `UPDATE specs SET status = ?, updated_at = ?, updated_by = ? WHERE id = ?`, status, now(), c.user.id, spec.id);
         await logActivity(c, { verb: 'status', type: 'spec', targetId: spec.id, title, data: { from: current, to: status } });
       }
     }
-    return json({ spec: await getSpec(db, spec.id) });
+    return json({ spec: await getSpec(c, spec.id) });
   });
 
   route('POST', '/api/specs/:id/signoff', async (c) => {
     const db = c.env.DB;
-    const spec = await getSpec(db, id(c.params.id));
+    const spec = await getSpec(c, id(c.params.id));
     const b = await readJson(c);
     if (b.version !== undefined && Number(b.version) !== spec.version) {
       throw new HttpError(409, 'The spec changed since you opened it. Read the new version before signing off.', { current: spec });
     }
     await run(db, `INSERT OR REPLACE INTO signoffs (spec_id, user_id, version, created_at) VALUES (?, ?, ?, ?)`,
       spec.id, c.user.id, spec.version, now());
-    const agreed = await maybeAgree(db, spec);
+    const agreed = await maybeAgree(c, spec);
     await logActivity(c, { verb: 'signed', type: 'spec', targetId: spec.id, title: spec.title, data: { version: spec.version, agreed } });
-    return json({ spec: await getSpec(db, spec.id) });
+    return json({ spec: await getSpec(c, spec.id) });
   });
 
   route('DELETE', '/api/specs/:id/signoff', async (c) => {
     const db = c.env.DB;
-    const spec = await getSpec(db, id(c.params.id));
+    const spec = await getSpec(c, id(c.params.id));
     await run(db, `DELETE FROM signoffs WHERE spec_id = ? AND user_id = ?`, spec.id, c.user.id);
     if (spec.status === 'agreed') await run(db, `UPDATE specs SET status = 'review' WHERE id = ?`, spec.id);
     await logActivity(c, { verb: 'unsigned', type: 'spec', targetId: spec.id, title: spec.title });
-    return json({ spec: await getSpec(db, spec.id) });
+    return json({ spec: await getSpec(c, spec.id) });
   });
 
   route('DELETE', '/api/specs/:id', async (c) => {
     const db = c.env.DB;
-    const spec = await getSpec(db, id(c.params.id));
+    const spec = await getSpec(c, id(c.params.id));
     await db.batch([
       db.prepare(`UPDATE tickets SET spec_id = NULL WHERE spec_id = ?`).bind(spec.id),
       db.prepare(`UPDATE demos SET spec_id = NULL WHERE spec_id = ?`).bind(spec.id),
@@ -163,7 +167,7 @@ export default function (route) {
       `SELECT d.id, d.title, d.spec_id, d.device, d.version, d.created_by, d.updated_by, d.created_at, d.updated_at,
               s.title AS spec_title, LENGTH(d.html) AS size,
               (SELECT COUNT(*) FROM comments c WHERE c.parent_type = 'demo' AND c.parent_id = d.id) AS comment_count
-         FROM demos d LEFT JOIN specs s ON s.id = d.spec_id ORDER BY d.updated_at DESC`),
+         FROM demos d LEFT JOIN specs s ON s.id = d.spec_id WHERE d.workspace_id = ? ORDER BY d.updated_at DESC`, c.ws.id),
   }));
 
   route('POST', '/api/demos', async (c) => {
@@ -172,19 +176,19 @@ export default function (route) {
     const title = str(b.title, 200) || 'Untitled demo';
     const html = String(b.html ?? '').slice(0, 1000000);
     const specId = id(b.spec_id);
-    if (specId) await getSpec(db, specId);
+    if (specId) await specHere(c, specId);
     const device = ['phone', 'tablet', 'desktop'].includes(b.device) ? b.device : 'desktop';
     const t = now();
     const row = await first(db,
-      `INSERT INTO demos (title, html, spec_id, device, created_by, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-      title, html, specId, device, c.user.id, c.user.id, t, t);
+      `INSERT INTO demos (workspace_id, title, html, spec_id, device, created_by, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      c.ws.id, title, html, specId, device, c.user.id, c.user.id, t, t);
     await logActivity(c, { verb: 'created', type: 'demo', targetId: row.id, title });
-    return json({ demo: await getDemo(db, row.id) });
+    return json({ demo: await getDemo(c, row.id) });
   });
 
   route('GET', '/api/demos/:id', async (c) => {
     const db = c.env.DB;
-    const demo = await getDemo(db, id(c.params.id));
+    const demo = await getDemo(c, id(c.params.id));
     const comments = await all(db, `SELECT * FROM comments WHERE parent_type = 'demo' AND parent_id = ? ORDER BY id`, demo.id);
     const files = await filesFor(db, 'demo', demo.id);
     return json({ demo, comments, files });
@@ -192,7 +196,7 @@ export default function (route) {
 
   route('PATCH', '/api/demos/:id', async (c) => {
     const db = c.env.DB;
-    const demo = await getDemo(db, id(c.params.id));
+    const demo = await getDemo(c, id(c.params.id));
     const b = await readJson(c);
     const sets = [];
     const vals = [];
@@ -207,7 +211,7 @@ export default function (route) {
     if (has(b, 'device')) { sets.push('device = ?'); vals.push(oneOf(b.device, ['phone', 'tablet', 'desktop'], 'device')); }
     if (has(b, 'spec_id')) {
       const specId = id(b.spec_id);
-      if (specId) await getSpec(db, specId);
+      if (specId) await specHere(c, specId);
       sets.push('spec_id = ?');
       vals.push(specId);
     }
@@ -219,25 +223,25 @@ export default function (route) {
         await logActivity(c, { verb: 'edited', type: 'demo', targetId: demo.id, title: b.title || demo.title, replaceWithinMin: 30 });
       }
     }
-    return json({ demo: await getDemo(db, demo.id) });
+    return json({ demo: await getDemo(c, demo.id) });
   });
 
   route('POST', '/api/demos/:id/duplicate', async (c) => {
     const db = c.env.DB;
-    const d = await getDemo(db, id(c.params.id));
+    const d = await getDemo(c, id(c.params.id));
     const t = now();
     const title = `${d.title.replace(/ \(copy( \d+)?\)$/, '')} (copy)`;
     const row = await first(db,
-      `INSERT INTO demos (title, html, spec_id, device, created_by, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-      title, d.html, d.spec_id, d.device, c.user.id, c.user.id, t, t);
+      `INSERT INTO demos (workspace_id, title, html, spec_id, device, created_by, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      c.ws.id, title, d.html, d.spec_id, d.device, c.user.id, c.user.id, t, t);
     await logActivity(c, { verb: 'created', type: 'demo', targetId: row.id, title });
-    return json({ demo: await getDemo(db, row.id) });
+    return json({ demo: await getDemo(c, row.id) });
   });
 
   // Full-screen view in its own tab. The sandbox header gives the page a
   // throwaway origin, so demo scripts can't touch Bench or your session.
   route('GET', '/api/demos/:id/view', async (c) => {
-    const d = await getDemo(c.env.DB, id(c.params.id));
+    const d = await getDemo(c, id(c.params.id));
     return new Response(d.html || '<!doctype html><p>Empty demo</p>', {
       headers: {
         'content-type': 'text/html; charset=utf-8',
@@ -250,7 +254,7 @@ export default function (route) {
 
   route('DELETE', '/api/demos/:id', async (c) => {
     const db = c.env.DB;
-    const d = await getDemo(db, id(c.params.id));
+    const d = await getDemo(c, id(c.params.id));
     await db.batch([
       db.prepare(`DELETE FROM comments WHERE parent_type = 'demo' AND parent_id = ?`).bind(d.id),
       db.prepare(`UPDATE files SET parent_type = NULL, parent_id = NULL, comment_id = NULL WHERE parent_type = 'demo' AND parent_id = ?`).bind(d.id),

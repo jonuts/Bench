@@ -2,7 +2,7 @@
 // is kept as JSON on the file row so it stays editable; a flattened PNG
 // ("render") is also stored so marked-up images look right inside specs.
 
-import { logActivity } from '../db.js';
+import { logActivity, own } from '../db.js';
 import { recordChanges, touchTicket } from './tickets.js';
 import { HttpError, all, bad, first, id, json, notFound, now, oneOf, readJson, run, str } from '../util.js';
 
@@ -15,16 +15,15 @@ function needBucket(c) {
   return c.env.FILES;
 }
 
-async function getFile(db, fileId) {
-  const f = await first(db, `SELECT * FROM files WHERE id = ?`, fileId);
-  if (!f) throw notFound('File not found');
-  return f;
+async function getFile(c, fileId) {
+  return own(c, await first(c.env.DB, `SELECT * FROM files WHERE id = ?`, fileId), 'That file');
 }
 
-async function parentInfo(db, type, pid) {
+// The ticket/spec/demo a file is attached to; must be in the current workspace.
+async function parentInfo(c, type, pid) {
   if (!type || !PARENTS[type]) return null;
-  const row = await first(db, `SELECT id, title FROM ${PARENTS[type]} WHERE id = ?`, pid);
-  if (!row) throw bad(`That ${type} doesn’t exist`);
+  const row = await first(c.env.DB, `SELECT id, title, workspace_id FROM ${PARENTS[type]} WHERE id = ?`, pid);
+  if (!row || row.workspace_id !== c.ws.id) throw bad(`That ${type} doesn’t exist in this workspace`);
   return row;
 }
 
@@ -46,13 +45,18 @@ export default function (route) {
     if (file.size > MAX_BYTES) throw bad('Files can be up to 25 MB');
     const type = form.get('parent_type') || null;
     const pid = id(form.get('parent_id'));
-    const parent = type ? await parentInfo(db, type, pid) : null;
+    if (type && PARENTS[type]) {
+      // Attach in the parent's own workspace, whichever one the app is showing.
+      const p = await first(db, `SELECT workspace_id FROM ${PARENTS[type]} WHERE id = ?`, pid);
+      if (p) own(c, p);
+    }
+    const parent = type ? await parentInfo(c, type, pid) : null;
     const thumb = form.get('thumb');
     const t = now();
     const row = await first(db,
-      `INSERT INTO files (name, content_type, size, width, height, has_thumb, parent_type, parent_id, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-      str(file.name || 'file', 200) || 'file', str(file.type || 'application/octet-stream', 120), file.size,
+      `INSERT INTO files (workspace_id, name, content_type, size, width, height, has_thumb, parent_type, parent_id, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      c.ws.id, str(file.name || 'file', 200) || 'file', str(file.type || 'application/octet-stream', 120), file.size,
       id(form.get('width')), id(form.get('height')), thumb && thumb.size ? 1 : 0,
       parent ? type : null, parent ? parent.id : null, c.user.id, t, t);
     await bucket.put(`f/${row.id}/orig`, file, { httpMetadata: { contentType: file.type || 'application/octet-stream' } });
@@ -64,14 +68,14 @@ export default function (route) {
     } else if (!parent && form.get('silent') !== '1') {
       await logActivity(c, { verb: 'uploaded', type: 'file', targetId: row.id, title: file.name, replaceWithinMin: 10 });
     }
-    return json({ file: await getFile(db, row.id) });
+    return json({ file: await getFile(c, row.id) });
   });
 
   route('GET', '/api/files', async (c) => {
     const db = c.env.DB;
     const scope = c.url.searchParams.get('scope') || 'all';
     const before = id(c.url.searchParams.get('before'));
-    const where = [`f.content_type LIKE 'image/%'`];
+    const where = [`f.workspace_id = ${Number(c.ws.id)}`, `f.content_type LIKE 'image/%'`];
     if (scope === 'unfiled') where.push('f.parent_type IS NULL');
     if (scope === 'tickets') where.push(`f.parent_type = 'ticket'`);
     if (scope === 'specs') where.push(`f.parent_type IN ('spec', 'demo')`);
@@ -86,11 +90,11 @@ export default function (route) {
     return json({ files });
   });
 
-  route('GET', '/api/files/:id', async (c) => json({ file: await getFile(c.env.DB, id(c.params.id)) }));
+  route('GET', '/api/files/:id', async (c) => json({ file: await getFile(c, id(c.params.id)) }));
 
   route('PATCH', '/api/files/:id', async (c) => {
     const db = c.env.DB;
-    const f = await getFile(db, id(c.params.id));
+    const f = await getFile(c, id(c.params.id));
     const b = await readJson(c);
     const sets = [];
     const vals = [];
@@ -115,7 +119,7 @@ export default function (route) {
         sets.push('parent_type = NULL', 'parent_id = NULL', 'comment_id = NULL');
       } else {
         const type = oneOf(b.parent_type, Object.keys(PARENTS), 'parent_type');
-        const parent = await parentInfo(db, type, id(b.parent_id));
+        const parent = await parentInfo(c, type, id(b.parent_id));
         sets.push('parent_type = ?', 'parent_id = ?', 'comment_id = NULL');
         vals.push(type, parent.id);
         if (type === 'ticket' && !(f.parent_type === 'ticket' && f.parent_id === parent.id)) attachedTo = parent;
@@ -131,7 +135,7 @@ export default function (route) {
       await recordChanges(c, attachedTo, [{ field: 'files', to: 1 }]);
     }
     if (b.annotations !== undefined && f.parent_type === 'ticket') await touchTicket(db, f.parent_id, c.user.id);
-    return json({ file: await getFile(db, f.id) });
+    return json({ file: await getFile(c, f.id) });
   });
 
   // Upload a thumbnail or a flattened render of the markup (raw image body).
@@ -139,21 +143,21 @@ export default function (route) {
     const bucket = needBucket(c);
     const db = c.env.DB;
     const variant = oneOf(c.params.variant, ['thumb', 'render'], 'variant');
-    const f = await getFile(db, id(c.params.id));
+    const f = await getFile(c, id(c.params.id));
     const buf = await c.request.arrayBuffer();
     if (!buf.byteLength) throw bad('Empty image');
     if (buf.byteLength > MAX_BYTES * 2) throw bad('Image too large');
     await bucket.put(`f/${f.id}/${variant}`, buf, { httpMetadata: { contentType: c.request.headers.get('content-type') || 'image/png' } });
     await run(db, `UPDATE files SET has_${variant} = 1, updated_at = ? WHERE id = ?`, now(), f.id);
-    return json({ file: await getFile(db, f.id) });
+    return json({ file: await getFile(c, f.id) });
   });
 
   route('DELETE', '/api/files/:id/render', async (c) => {
     const db = c.env.DB;
-    const f = await getFile(db, id(c.params.id));
+    const f = await getFile(c, id(c.params.id));
     if (c.env.FILES) await c.env.FILES.delete(`f/${f.id}/render`);
     await run(db, `UPDATE files SET has_render = 0, updated_at = ? WHERE id = ?`, now(), f.id);
-    return json({ file: await getFile(db, f.id) });
+    return json({ file: await getFile(c, f.id) });
   });
 
   // Serve file bytes. raw = original upload, thumb = small preview,
@@ -161,7 +165,7 @@ export default function (route) {
   route('GET', '/api/files/:id/:variant', async (c) => {
     const bucket = needBucket(c);
     const variant = oneOf(c.params.variant, ['raw', 'thumb', 'img', 'download'], 'variant');
-    const f = await getFile(c.env.DB, id(c.params.id));
+    const f = await getFile(c, id(c.params.id));
     let key = `f/${f.id}/orig`;
     if (variant === 'thumb' && f.has_thumb) key = `f/${f.id}/thumb`;
     if (variant === 'img' && f.has_render) key = `f/${f.id}/render`;
@@ -192,7 +196,7 @@ export default function (route) {
 
   route('DELETE', '/api/files/:id', async (c) => {
     const db = c.env.DB;
-    const f = await getFile(db, id(c.params.id));
+    const f = await getFile(c, id(c.params.id));
     if (c.env.FILES) await c.env.FILES.delete([`f/${f.id}/orig`, `f/${f.id}/thumb`, `f/${f.id}/render`]);
     await run(db, `DELETE FROM files WHERE id = ?`, f.id);
     return json({ ok: true });
@@ -234,11 +238,11 @@ export default function (route) {
     const name = `${u.hostname}${u.pathname.replace(/\/$/, '').replace(/\//g, '-')}-${mobile ? 'phone' : 'desktop'}.png`;
     const t = now();
     const row = await first(c.env.DB,
-      `INSERT INTO files (name, content_type, size, width, height, source_url, created_by, created_at, updated_at)
-       VALUES (?, 'image/png', ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-      name, buf.byteLength, w, h, url, c.user.id, t, t);
+      `INSERT INTO files (workspace_id, name, content_type, size, width, height, source_url, created_by, created_at, updated_at)
+       VALUES (?, ?, 'image/png', ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      c.ws.id, name, buf.byteLength, w, h, url, c.user.id, t, t);
     await bucket.put(`f/${row.id}/orig`, buf, { httpMetadata: { contentType: 'image/png' } });
-    return json({ file: await getFile(c.env.DB, row.id) });
+    return json({ file: await getFile(c, row.id) });
   });
 }
 

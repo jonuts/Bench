@@ -1,12 +1,10 @@
 // Milestones, the activity feed, the unread "pulse", and the JSON backup.
 
-import { logActivity } from '../db.js';
+import { logActivity, own } from '../db.js';
 import { all, bad, dateOrNull, first, has, id, json, notFound, now, readJson, run, str } from '../util.js';
 
-async function getMilestone(db, mid) {
-  const m = await first(db, `SELECT * FROM milestones WHERE id = ?`, mid);
-  if (!m) throw notFound('Milestone not found');
-  return m;
+async function getMilestone(c, mid) {
+  return own(c, await first(c.env.DB, `SELECT * FROM milestones WHERE id = ?`, mid), 'That milestone');
 }
 
 export default function (route) {
@@ -15,8 +13,8 @@ export default function (route) {
       `SELECT m.*,
           (SELECT COUNT(*) FROM tickets t WHERE t.milestone_id = m.id) AS total,
           (SELECT COUNT(*) FROM tickets t WHERE t.milestone_id = m.id AND t.status IN ('done','wontdo')) AS closed
-         FROM milestones m
-        ORDER BY m.completed_at IS NOT NULL, m.due_date IS NULL, m.due_date, m.id`),
+         FROM milestones m WHERE m.workspace_id = ?
+        ORDER BY m.completed_at IS NOT NULL, m.due_date IS NULL, m.due_date, m.id`, c.ws.id),
   }));
 
   route('POST', '/api/milestones', async (c) => {
@@ -26,15 +24,15 @@ export default function (route) {
     if (!title) throw bad('A milestone needs a name');
     const t = now();
     const row = await first(db,
-      `INSERT INTO milestones (title, goals, due_date, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
-      title, String(b.goals ?? '').slice(0, 20000), dateOrNull(b.due_date), c.user.id, t, t);
+      `INSERT INTO milestones (workspace_id, title, goals, due_date, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      c.ws.id, title, String(b.goals ?? '').slice(0, 20000), dateOrNull(b.due_date), c.user.id, t, t);
     await logActivity(c, { verb: 'created', type: 'milestone', targetId: row.id, title });
-    return json({ milestone: await getMilestone(db, row.id) });
+    return json({ milestone: await getMilestone(c, row.id) });
   });
 
   route('PATCH', '/api/milestones/:id', async (c) => {
     const db = c.env.DB;
-    const m = await getMilestone(db, id(c.params.id));
+    const m = await getMilestone(c, id(c.params.id));
     const b = await readJson(c);
     const title = has(b, 'title') ? str(b.title, 120) : m.title;
     if (!title) throw bad('A milestone needs a name');
@@ -47,12 +45,12 @@ export default function (route) {
     if (has(b, 'completed') && Boolean(completed) !== Boolean(m.completed_at)) {
       await logActivity(c, { verb: completed ? 'completed' : 'reopened', type: 'milestone', targetId: m.id, title });
     }
-    return json({ milestone: await getMilestone(db, m.id) });
+    return json({ milestone: await getMilestone(c, m.id) });
   });
 
   route('DELETE', '/api/milestones/:id', async (c) => {
     const db = c.env.DB;
-    const m = await getMilestone(db, id(c.params.id));
+    const m = await getMilestone(c, id(c.params.id));
     await db.batch([
       db.prepare(`UPDATE tickets SET milestone_id = NULL WHERE milestone_id = ?`).bind(m.id),
       db.prepare(`DELETE FROM milestones WHERE id = ?`).bind(m.id),
@@ -64,37 +62,49 @@ export default function (route) {
   route('GET', '/api/activity', async (c) => {
     const before = id(c.url.searchParams.get('before'));
     const items = await all(c.env.DB,
-      `SELECT * FROM activity ${before ? 'WHERE id < ?' : ''} ORDER BY id DESC LIMIT 60`, ...(before ? [before] : []));
-    const me = await first(c.env.DB, `SELECT last_read_activity FROM users WHERE id = ?`, c.user.id);
-    return json({ items, last_read: me.last_read_activity });
+      `SELECT * FROM activity WHERE workspace_id = ? ${before ? 'AND id < ?' : ''} ORDER BY id DESC LIMIT 60`, c.ws.id, ...(before ? [before] : []));
+    return json({ items, last_read: c.ws.last_read_activity });
   });
 
   route('POST', '/api/activity/read', async (c) => {
     const b = await readJson(c);
-    const upTo = id(b.up_to) || (await first(c.env.DB, `SELECT COALESCE(MAX(id), 0) AS m FROM activity`)).m;
-    await run(c.env.DB, `UPDATE users SET last_read_activity = MAX(last_read_activity, ?) WHERE id = ?`, upTo, c.user.id);
+    const upTo = id(b.up_to) || (await first(c.env.DB, `SELECT COALESCE(MAX(id), 0) AS m FROM activity WHERE workspace_id = ?`, c.ws.id)).m;
+    await run(c.env.DB, `UPDATE workspace_members SET last_read_activity = MAX(last_read_activity, ?) WHERE workspace_id = ? AND user_id = ?`,
+      upTo, c.ws.id, c.user.id);
     return json({ ok: true });
   });
 
   // Cheap poll the app makes every minute or so to light up the unread badge.
   route('GET', '/api/pulse', async (c) => {
-    const r = await first(c.env.DB,
-      `SELECT (SELECT COUNT(*) FROM activity a WHERE a.id > u.last_read_activity AND a.user_id IS NOT u.id) AS unread,
-              (SELECT COALESCE(MAX(id), 0) FROM activity) AS latest
-         FROM users u WHERE u.id = ?`, c.user.id);
-    return json(r);
+    // Unread counts for every workspace you're in, so the switcher can show them.
+    const rows = await all(c.env.DB,
+      `SELECT m.workspace_id AS id,
+              (SELECT COUNT(*) FROM activity a WHERE a.workspace_id = m.workspace_id AND a.id > m.last_read_activity AND a.user_id IS NOT m.user_id) AS unread,
+              (SELECT COALESCE(MAX(a.id), 0) FROM activity a WHERE a.workspace_id = m.workspace_id) AS latest
+         FROM workspace_members m WHERE m.user_id = ?`, c.user.id);
+    const here = rows.find((r) => r.id === c.ws.id) || { unread: 0, latest: 0 };
+    return json({ unread: here.unread, latest: here.latest, workspace_id: c.ws.id, workspaces: rows });
   });
 
   route('GET', '/api/export', async (c) => {
     const db = c.env.DB;
-    const tables = ['settings', 'milestones', 'specs', 'spec_versions', 'signoffs', 'tickets', 'comments', 'files', 'demos', 'views', 'activity'];
-    const out = { exported_at: now(), note: 'File contents live in R2 and are not included; file rows list their ids.' };
-    out.users = await all(db, `SELECT id, name, email, role, created_at FROM users`);
-    for (const t of tables) out[t] = await all(db, `SELECT * FROM ${t}`);
+    const w = c.ws.id;
+    const out = { exported_at: now(), workspace: { id: w, name: c.ws.name, site_url: c.ws.site_url },
+      note: 'File contents live in R2 and are not included; file rows list their ids.' };
+    out.members = await all(db, `SELECT u.id, u.name, u.email, m.role FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ?`, w);
+    for (const t of ['milestones', 'specs', 'tickets', 'files', 'demos', 'views', 'activity']) {
+      out[t] = await all(db, `SELECT * FROM ${t} WHERE workspace_id = ?`, w);
+    }
+    out.spec_versions = await all(db, `SELECT v.* FROM spec_versions v JOIN specs s ON s.id = v.spec_id WHERE s.workspace_id = ?`, w);
+    out.signoffs = await all(db, `SELECT g.* FROM signoffs g JOIN specs s ON s.id = g.spec_id WHERE s.workspace_id = ?`, w);
+    out.comments = await all(db,
+      `SELECT c.* FROM comments c WHERE (c.parent_type = 'ticket' AND c.parent_id IN (SELECT id FROM tickets WHERE workspace_id = ?))
+          OR (c.parent_type = 'spec' AND c.parent_id IN (SELECT id FROM specs WHERE workspace_id = ?))
+          OR (c.parent_type = 'demo' AND c.parent_id IN (SELECT id FROM demos WHERE workspace_id = ?))`, w, w, w);
     return new Response(JSON.stringify(out, null, 2), {
       headers: {
         'content-type': 'application/json',
-        'content-disposition': `attachment; filename="bench-backup-${now().slice(0, 10)}.json"`,
+        'content-disposition': `attachment; filename="bench-${c.ws.name.replace(/[^\w-]+/g, '-').toLowerCase()}-${now().slice(0, 10)}.json"`,
         'cache-control': 'no-store',
       },
     });

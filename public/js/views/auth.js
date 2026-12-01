@@ -111,9 +111,9 @@ export function InvitePage({ token }) {
         <button class="btn primary wide" disabled=${busy}>Save password and sign in</button>
       </form><//>`;
   }
-  return html`<${AuthCard} title=${`Join ${info.workspace_name} on Bench`} lead="Create your account to see the tickets, specs and demos.">
+  return html`<${AuthCard} title=${`Join ${info.workspace_name} on Bench`} lead="Create your account to see the tickets, specs and demos. Already have a Bench account? Use its email and password and skip the name.">
     <form class="form" onSubmit=${submit}>
-      <label class="field"><span class="field-label">Your name</span><input autocomplete="name" required ...${bind('name')} /></label>
+      <label class="field"><span class="field-label">Your name</span><input autocomplete="name" ...${bind('name')} /></label>
       <label class="field"><span class="field-label">Email</span><input type="email" autocomplete="email" required ...${bind('email')} /></label>
       <label class="field"><span class="field-label">Password</span><input type="password" autocomplete="new-password" minLength="8" required ...${bind('password')} />
         <span class="hint">At least 8 characters.</span></label>

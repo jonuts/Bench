@@ -1,6 +1,6 @@
 // Tickets, their timeline (comments + field changes, Lighthouse style), and saved views.
 
-import { logActivity } from '../db.js';
+import { logActivity, own } from '../db.js';
 import { DEFAULT_ORDER, parseQuery } from '../query.js';
 import {
   CLOSED, KINDS, OPEN, PRIORITIES, STATUSES, all, bad, dateOrNull, first, forbidden, has, id, json, normalizeTags,
@@ -14,31 +14,33 @@ const LIST_COLUMNS = `t.id, t.title, t.kind, t.status, t.priority, t.assignee_id
   (SELECT f.id FROM files f WHERE f.parent_type = 'ticket' AND f.parent_id = t.id AND f.content_type LIKE 'image/%' ORDER BY f.id LIMIT 1) AS cover_id,
   CASE WHEN t.updated_by IS NOT ? AND (r.read_at IS NULL OR r.read_at < t.updated_at) THEN 1 ELSE 0 END AS unread`;
 
-async function users(db) {
-  return all(db, `SELECT id, name, email FROM users`);
+// People in the current workspace (for assignee:name searches).
+async function users(c) {
+  return all(c.env.DB, `SELECT u.id, u.name, u.email FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ?`, c.ws.id);
 }
 
 export async function searchTickets(c, q, limit = 500) {
   const db = c.env.DB;
   const me = c.user.id;
-  const { where, params, order } = parseQuery(q, { me, users: await users(db) });
+  const { where, params, order } = parseQuery(q, { me, users: await users(c) });
   const sql = `SELECT ${LIST_COLUMNS} FROM tickets t
     LEFT JOIN ticket_reads r ON r.ticket_id = t.id AND r.user_id = ?
-    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    WHERE t.workspace_id = ? ${where.length ? 'AND ' + where.join(' AND ') : ''}
     ORDER BY ${order || DEFAULT_ORDER} LIMIT ?`;
-  return all(db, sql, me, me, ...params, limit);
+  return all(db, sql, me, me, c.ws.id, ...params, limit);
 }
 
 export async function countTickets(c, q, userList) {
   const me = c.user.id;
   const { where, params } = parseQuery(q, { me, users: userList });
   const sql = `SELECT COUNT(*) AS n FROM tickets t LEFT JOIN ticket_reads r ON r.ticket_id = t.id AND r.user_id = ?
-    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}`;
-  return (await first(c.env.DB, sql, me, ...params)).n;
+    WHERE t.workspace_id = ? ${where.length ? 'AND ' + where.join(' AND ') : ''}`;
+  return (await first(c.env.DB, sql, me, c.ws.id, ...params)).n;
 }
 
 // Validate an incoming ticket patch. Returns only the fields that were sent.
-async function cleanFields(db, b) {
+async function cleanFields(c, b) {
+  const db = c.env.DB;
   const f = {};
   if (has(b, 'title')) {
     f.title = str(b.title, 200);
@@ -56,19 +58,23 @@ async function cleanFields(db, b) {
     if (!Number.isFinite(p)) throw bad('Bad position');
     f.position = p;
   }
-  const refs = [['assignee_id', 'users', 'AND disabled = 0'], ['milestone_id', 'milestones', ''], ['spec_id', 'specs', '']];
-  for (const [key, table, extra] of refs) {
+  const refs = {
+    assignee_id: `SELECT u.id FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE u.id = ? AND m.workspace_id = ? AND u.disabled = 0`,
+    milestone_id: `SELECT id FROM milestones WHERE id = ? AND workspace_id = ?`,
+    spec_id: `SELECT id FROM specs WHERE id = ? AND workspace_id = ?`,
+  };
+  for (const [key, sql] of Object.entries(refs)) {
     if (!has(b, key)) continue;
     if (b[key] === null || b[key] === '' || b[key] === undefined) { f[key] = null; continue; }
     const ref = id(b[key]);
-    if (!ref || !(await first(db, `SELECT id FROM ${table} WHERE id = ? ${extra}`, ref))) throw bad(`Unknown ${key.replace('_id', '')}`);
+    if (!ref || !(await first(db, sql, ref, c.ws.id))) throw bad(`Unknown ${key.replace('_id', '')}`);
     f[key] = ref;
   }
   return f;
 }
 
-async function topPosition(db, status) {
-  const r = await first(db, `SELECT MIN(position) AS p FROM tickets WHERE status = ?`, status);
+async function topPosition(c, status) {
+  const r = await first(c.env.DB, `SELECT MIN(position) AS p FROM tickets WHERE workspace_id = ? AND status = ?`, c.ws.id, status);
   return (r?.p ?? 0) - 1;
 }
 
@@ -110,10 +116,8 @@ export async function touchTicket(db, ticketId, userId) {
   await run(db, `UPDATE tickets SET updated_at = ?, updated_by = ? WHERE id = ?`, now(), userId, ticketId);
 }
 
-async function getTicket(db, ticketId) {
-  const t = await first(db, `SELECT * FROM tickets WHERE id = ?`, ticketId);
-  if (!t) throw notFound(`Ticket #${ticketId} doesn’t exist (it may have been deleted)`);
-  return t;
+async function getTicket(c, ticketId) {
+  return own(c, await first(c.env.DB, `SELECT * FROM tickets WHERE id = ?`, ticketId), `Ticket #${ticketId}`);
 }
 
 export default function (route) {
@@ -127,30 +131,30 @@ export default function (route) {
     const db = c.env.DB;
     const b = await readJson(c);
     if (!has(b, 'title')) throw bad('A ticket needs a title');
-    const f = await cleanFields(db, b);
+    const f = await cleanFields(c, b);
     const status = f.status || 'new';
     const t = now();
     const row = await first(db,
-      `INSERT INTO tickets (title, body, kind, status, priority, assignee_id, milestone_id, spec_id, tags, due_date, page_url,
+      `INSERT INTO tickets (workspace_id, title, body, kind, status, priority, assignee_id, milestone_id, spec_id, tags, due_date, page_url,
          position, created_by, updated_by, created_at, updated_at, closed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-      f.title, f.body || '', f.kind || 'task', status, f.priority || 'normal', f.assignee_id ?? null, f.milestone_id ?? null,
-      f.spec_id ?? null, f.tags || '', f.due_date ?? null, f.page_url || '', await topPosition(db, status),
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      c.ws.id, f.title, f.body || '', f.kind || 'task', status, f.priority || 'normal', f.assignee_id ?? null, f.milestone_id ?? null,
+      f.spec_id ?? null, f.tags || '', f.due_date ?? null, f.page_url || '', await topPosition(c, status),
       c.user.id, c.user.id, t, t, CLOSED.includes(status) ? t : null);
     const fileIds = (Array.isArray(b.file_ids) ? b.file_ids : []).map(id).filter(Boolean).slice(0, 50);
     if (fileIds.length) {
       await run(db,
-        `UPDATE files SET parent_type = 'ticket', parent_id = ?, comment_id = NULL WHERE id IN (${fileIds.map(() => '?').join(',')})`,
-        row.id, ...fileIds);
+        `UPDATE files SET parent_type = 'ticket', parent_id = ?, comment_id = NULL WHERE workspace_id = ? AND id IN (${fileIds.map(() => '?').join(',')})`,
+        row.id, c.ws.id, ...fileIds);
     }
     await run(db, `INSERT OR REPLACE INTO ticket_reads (user_id, ticket_id, read_at) VALUES (?, ?, ?)`, c.user.id, row.id, t);
     await logActivity(c, { verb: 'created', type: 'ticket', targetId: row.id, title: f.title, data: { kind: f.kind || 'task' } });
-    return json({ ticket: await getTicket(db, row.id) });
+    return json({ ticket: await getTicket(c, row.id) });
   });
 
   route('GET', '/api/tickets/:id', async (c) => {
     const db = c.env.DB;
-    const ticket = await getTicket(db, id(c.params.id));
+    const ticket = await getTicket(c, id(c.params.id));
     const [timeline, files] = await Promise.all([
       all(db, `SELECT * FROM comments WHERE parent_type = 'ticket' AND parent_id = ? ORDER BY id`, ticket.id),
       all(db, `SELECT * FROM files WHERE parent_type = 'ticket' AND parent_id = ? ORDER BY id`, ticket.id),
@@ -161,9 +165,9 @@ export default function (route) {
 
   route('PATCH', '/api/tickets/:id', async (c) => {
     const db = c.env.DB;
-    const ticket = await getTicket(db, id(c.params.id));
-    const f = await cleanFields(db, await readJson(c));
-    if (f.status && f.status !== ticket.status && !has(f, 'position')) f.position = await topPosition(db, f.status);
+    const ticket = await getTicket(c, id(c.params.id));
+    const f = await cleanFields(c, await readJson(c));
+    if (f.status && f.status !== ticket.status && !has(f, 'position')) f.position = await topPosition(c, f.status);
     if (f.status && f.status !== ticket.status) {
       const wasClosed = CLOSED.includes(ticket.status);
       const isClosed = CLOSED.includes(f.status);
@@ -188,12 +192,12 @@ export default function (route) {
     if (changes.length) {
       await run(db, `INSERT OR REPLACE INTO ticket_reads (user_id, ticket_id, read_at) VALUES (?, ?, ?)`, c.user.id, ticket.id, now());
     }
-    return json({ ticket: await getTicket(db, ticket.id) });
+    return json({ ticket: await getTicket(c, ticket.id) });
   });
 
   route('DELETE', '/api/tickets/:id', async (c) => {
     const db = c.env.DB;
-    const ticket = await getTicket(db, id(c.params.id));
+    const ticket = await getTicket(c, id(c.params.id));
     const files = await all(db, `SELECT id FROM files WHERE parent_type = 'ticket' AND parent_id = ?`, ticket.id);
     if (files.length && c.env.FILES) {
       await c.env.FILES.delete(files.flatMap((f) => [`f/${f.id}/orig`, `f/${f.id}/thumb`, `f/${f.id}/render`]));
@@ -216,8 +220,7 @@ export default function (route) {
     const type = oneOf(b.parent_type, ['ticket', 'spec', 'demo'], 'parent_type');
     const parentId = id(b.parent_id);
     const table = { ticket: 'tickets', spec: 'specs', demo: 'demos' }[type];
-    const parent = await first(db, `SELECT * FROM ${table} WHERE id = ?`, parentId);
-    if (!parent) throw notFound();
+    const parent = own(c, await first(db, `SELECT * FROM ${table} WHERE id = ?`, parentId));
     const body = String(b.body ?? '').trim().slice(0, 50000);
     const fileIds = (Array.isArray(b.file_ids) ? b.file_ids : []).map(id).filter(Boolean).slice(0, 50);
     let changes = [];
@@ -226,7 +229,7 @@ export default function (route) {
       changes = [{ field: 'status', from: parent.status, to: status }];
       const closedAt = CLOSED.includes(status) ? (CLOSED.includes(parent.status) ? parent.closed_at : now()) : null;
       await run(db, `UPDATE tickets SET status = ?, closed_at = ?, position = ? WHERE id = ?`,
-        status, closedAt, await topPosition(db, status), parent.id);
+        status, closedAt, await topPosition(c, status), parent.id);
     }
     if (!body && !fileIds.length && !changes.length) throw bad('Write something first');
     if (fileIds.length) changes.push({ field: 'files', to: fileIds.length });
@@ -236,8 +239,8 @@ export default function (route) {
       type, parent.id, c.user.id, body, changes.length ? JSON.stringify(changes) : null, t);
     if (fileIds.length) {
       await run(db,
-        `UPDATE files SET parent_type = ?, parent_id = ?, comment_id = ? WHERE id IN (${fileIds.map(() => '?').join(',')})`,
-        type, parent.id, row.id, ...fileIds);
+        `UPDATE files SET parent_type = ?, parent_id = ?, comment_id = ? WHERE workspace_id = ? AND id IN (${fileIds.map(() => '?').join(',')})`,
+        type, parent.id, row.id, c.ws.id, ...fileIds);
     }
     if (type === 'ticket') {
       await touchTicket(db, parent.id, c.user.id);
@@ -279,8 +282,8 @@ export default function (route) {
 
   route('GET', '/api/views', async (c) => {
     const db = c.env.DB;
-    const views = await all(db, `SELECT * FROM views ORDER BY position, id`);
-    const userList = await users(db);
+    const views = await all(db, `SELECT * FROM views WHERE workspace_id = ? ORDER BY position, id`, c.ws.id);
+    const userList = await users(c);
     for (const v of views) v.count = await countTickets(c, v.query, userList);
     return json({ views });
   });
@@ -291,16 +294,16 @@ export default function (route) {
     const name = str(b.name, 60);
     const query = str(b.query, 500);
     if (!name || !query) throw bad('A view needs a name and a search');
-    const pos = await first(db, `SELECT COALESCE(MAX(position), 0) + 1 AS p FROM views`);
-    const row = await first(db, `INSERT INTO views (name, query, position, created_by, created_at) VALUES (?, ?, ?, ?, ?) RETURNING id`,
-      name, query, pos.p, c.user.id, now());
+    const pos = await first(db, `SELECT COALESCE(MAX(position), 0) + 1 AS p FROM views WHERE workspace_id = ?`, c.ws.id);
+    const row = await first(db, `INSERT INTO views (workspace_id, name, query, position, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+      c.ws.id, name, query, pos.p, c.user.id, now());
     return json({ view: await first(db, `SELECT * FROM views WHERE id = ?`, row.id) });
   });
 
   route('PATCH', '/api/views/:id', async (c) => {
     const db = c.env.DB;
     const b = await readJson(c);
-    const v = await first(db, `SELECT * FROM views WHERE id = ?`, id(c.params.id));
+    const v = await first(db, `SELECT * FROM views WHERE id = ? AND workspace_id = ?`, id(c.params.id), c.ws.id);
     if (!v) throw notFound();
     const name = b.name !== undefined ? str(b.name, 60) : v.name;
     const query = b.query !== undefined ? str(b.query, 500) : v.query;
@@ -311,7 +314,7 @@ export default function (route) {
   });
 
   route('DELETE', '/api/views/:id', async (c) => {
-    await run(c.env.DB, `DELETE FROM views WHERE id = ?`, id(c.params.id));
+    await run(c.env.DB, `DELETE FROM views WHERE id = ? AND workspace_id = ?`, id(c.params.id), c.ws.id);
     return json({ ok: true });
   });
 }

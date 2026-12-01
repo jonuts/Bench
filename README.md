@@ -38,7 +38,11 @@ and R2 (images), all on the free tier.
 - Hebrew works everywhere (text direction is detected per paragraph).
 - **Send to Bench** bookmarklet (in Settings): one click on any page of your site
   opens a new feedback ticket with that page's URL filled in.
-- JSON backup from Settings.
+- **Workspaces** for separate projects (sidebar menu → New workspace). Each has its own
+  tickets, specs, demos, screens, milestones, views and members. Invites add someone
+  to one workspace only. Someone who already has an account joins another workspace
+  through an invite link, using their existing password.
+- JSON backup per workspace from Settings.
 
 ## Deploy (about 5 minutes)
 

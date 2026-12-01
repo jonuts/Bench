@@ -5,7 +5,7 @@ import { html, useEffect, useRef, useState } from 'preact';
 import { api, del, get, patch, post } from '../api.js';
 import { SPEC_STATUSES, ago, isClosed, plural, specStatusLabel } from '../format.js';
 import {
-  activeMembers, go, me, pref, refreshSpecs, setPref, useStore,
+  activeMembers, go, me, pref, refreshSpecs, setPref, settings, switchWorkspace, useStore, workspace,
 } from '../store.js';
 import {
   Avatar, Composer, Dial, Empty, ErrorNote, Icon, KindIcon, Loading, Markdown, Modal, Thread, Time, nameOf, toast,
@@ -258,7 +258,11 @@ export function SpecPage({ id, route }) {
   const { data, error, loading, reload } = useAsync(() => get(`/specs/${id}`), [id, editing ? 0 : st.tick]);
   const [markupEl, openMarkup] = useMarkup({ onSaved: () => reload() });
 
-  useEffect(() => { if (data) document.title = `${data.spec.title} · Bench`; }, [data]);
+  useEffect(() => {
+    if (!data) return;
+    document.title = `${data.spec.title} · Bench`;
+    if (data.spec.workspace_id !== workspace()?.id) switchWorkspace(data.spec.workspace_id, { stay: true });
+  }, [data]);
   useEffect(() => { if (route.query.get('edit') === '1') go(`/specs/${id}`, { replace: true }); }, []);
 
   if (error) return html`<div class="page"><${ErrorNote} error=${error} retry=${reload} /><p><a href="#/specs">All specs</a></p></div>`;
@@ -277,7 +281,7 @@ export function SpecPage({ id, route }) {
   const newDemo = async () => {
     try {
       const { demoTemplate } = await import('./demos.js');
-      const r = await post('/demos', { title: `${spec.title} demo`, spec_id: spec.id, html: demoTemplate('page') });
+      const r = await post('/demos', { title: `${spec.title} demo`, spec_id: spec.id, html: demoTemplate(settings().site_url ? 'page' : 'blank') });
       go(`/demos/${r.demo.id}`);
     } catch (e) { toast(e.message, 'error'); }
   };

@@ -4,7 +4,7 @@ import { html, useEffect, useRef, useState } from 'preact';
 import { del, get, makeThumbFor, patch, post } from '../api.js';
 import { KINDS, PRIORITIES, STATUSES, dueInfo, kindOf } from '../format.js';
 import {
-  getState, go, me, pref, refreshViews, setPref, settings, ticketsUrl, useStore,
+  getState, go, me, pref, refreshViews, setPref, settings, switchWorkspace, ticketsUrl, useStore, workspace,
 } from '../store.js';
 import {
   Composer, Dial, DropVeil, ErrorNote, FileThumb, Icon, Loading, Markdown, MemberOptions, MilestoneOptions,
@@ -128,7 +128,12 @@ export function TicketPage({ id }) {
   const dropping = useDropFiles(addScreens, !markupOpen && !!data);
   const pickRef = useRef();
 
-  useEffect(() => { if (data) document.title = `#${data.ticket.id} ${data.ticket.title} · Bench`; }, [data]);
+  useEffect(() => {
+    if (!data) return;
+    document.title = `#${data.ticket.id} ${data.ticket.title} · Bench`;
+    // Opened a link to a ticket in another workspace: follow it there.
+    if (data.ticket.workspace_id !== workspace()?.id) switchWorkspace(data.ticket.workspace_id, { stay: true });
+  }, [data]);
 
   if (error) return html`<div class="page"><${ErrorNote} error=${error} retry=${reload} /><p><a href="#/tickets">Back to tickets</a></p></div>`;
   if (loading && !data) return html`<div class="page"><${Loading} /></div>`;
@@ -276,7 +281,12 @@ export function NewTicketPage({ route }) {
   const titleRef = useRef();
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
 
-  useEffect(() => { document.title = 'New ticket · Bench'; titleRef.current?.focus(); }, []);
+  useEffect(() => {
+    document.title = 'New ticket · Bench';
+    titleRef.current?.focus();
+    const ws = Number(q.get('ws'));
+    if (ws && ws !== workspace()?.id) switchWorkspace(ws, { stay: true });
+  }, []);
   useEffect(() => {
     const fid = q.get('file');
     if (fid) get(`/files/${fid}`).then((r) => setFiles([r.file]), () => {});

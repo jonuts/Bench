@@ -3,7 +3,7 @@
 
 import { html, useEffect, useRef, useState } from 'preact';
 import { del, get, patch, post } from '../api.js';
-import { getState, go, refreshSpecs, settings, useStore } from '../store.js';
+import { getState, go, refreshSpecs, settings, switchWorkspace, useStore, workspace } from '../store.js';
 import {
   Composer, Empty, ErrorNote, Icon, Loading, Modal, SpecOptions, Thread, Time, nameOf, toast, useAsync, useMarkup,
 } from '../ui.js';
@@ -14,11 +14,17 @@ const DEVICES = [
   { id: 'desktop', label: 'Desktop', icon: 'monitor', width: 1280 },
 ];
 
-const TEMPLATES = [
-  { id: 'page', label: 'Lug to Lug page', hint: 'The live site’s header, footer and stylesheet, ready for a new section.' },
-  { id: 'component', label: 'Lug to Lug component', hint: 'Just the site’s styles, for mocking one piece in isolation.' },
-  { id: 'blank', label: 'Blank page', hint: 'An empty HTML page with nothing loaded.' },
-];
+// The site templates only make sense when the workspace has a website.
+function templates() {
+  const name = settings().workspace_name || 'Site';
+  const list = [];
+  if (settings().site_url) {
+    list.push({ id: 'page', label: `${name} page`, hint: 'The live site’s header, footer and stylesheet, ready for a new section.' });
+    list.push({ id: 'component', label: `${name} component`, hint: 'Just the site’s styles, for mocking one piece in isolation.' });
+  }
+  list.push({ id: 'blank', label: 'Blank page', hint: 'An empty HTML page with nothing loaded.' });
+  return list;
+}
 
 export function demoTemplate(kind) {
   const site = (settings().site_url || 'https://microbrands.store').replace(/\/+$/, '');
@@ -99,7 +105,7 @@ export function demoTemplate(kind) {
 
 function NewDemo({ onClose, specId }) {
   const [title, setTitle] = useState('');
-  const [tpl, setTpl] = useState('page');
+  const [tpl, setTpl] = useState(() => templates()[0].id);
   const [spec, setSpec] = useState(specId || '');
   const [busy, setBusy] = useState(false);
   const create = async (e) => {
@@ -115,7 +121,7 @@ function NewDemo({ onClose, specId }) {
       <label class="field"><span class="field-label">Name</span>
         <input dir="auto" value=${title} autoFocus placeholder="Brand page with lug-width chips" onInput=${(e) => setTitle(e.target.value)} /></label>
       <fieldset class="field choices"><legend class="field-label">Start from</legend>
-        ${TEMPLATES.map((t) => html`<label class=${'choice' + (tpl === t.id ? ' on' : '')} key=${t.id}>
+        ${templates().map((t) => html`<label class=${'choice' + (tpl === t.id ? ' on' : '')} key=${t.id}>
           <input type="radio" name="tpl" value=${t.id} checked=${tpl === t.id} onChange=${() => setTpl(t.id)} />
           <span><strong>${t.label}</strong><span class="muted small">${t.hint}</span></span></label>`)}
       </fieldset>
@@ -141,7 +147,7 @@ export function DemosPage({ route }) {
     <p class="page-lead">Prototype a feature in HTML and look at it on a phone, tablet and desktop before anyone builds it.</p>
     <${ErrorNote} error=${error} retry=${reload} />
     ${loading && !data ? html`<${Loading} />` : !data?.length ? html`
-      <${Empty} title="No demos yet" icon="app-window"><p>Start from the Lug to Lug template to get the real header, fonts and styles.</p><//>`
+      <${Empty} title="No demos yet" icon="app-window"><p>${settings().site_url ? 'Start from the site template to get the real header, fonts and styles.' : 'Start from a blank page, or add a website in Settings to get site templates.'}</p><//>`
       : html`<div class="list">
           ${data.map((d) => html`<a class="srow" href=${'#/demos/' + d.id} key=${d.id}>
             <span class="demo-device"><${Icon} name=${(DEVICES.find((x) => x.id === d.device) || DEVICES[2]).icon} size=${16} /></span>
@@ -204,6 +210,7 @@ export function DemoPage({ id }) {
   useEffect(() => {
     if (data && code === null) { setCode(data.demo.html); versionRef.current = data.demo.version; }
     if (data) document.title = `${data.demo.title} · Bench`;
+    if (data && data.demo.workspace_id !== workspace()?.id) switchWorkspace(data.demo.workspace_id, { stay: true });
   }, [data]);
 
   const save = async (base) => {

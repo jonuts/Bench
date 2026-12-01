@@ -4,7 +4,7 @@
 import { html, useEffect, useState } from 'preact';
 import { del, get, patch, post } from '../api.js';
 import { fullDate } from '../format.js';
-import { me, members, setState, settings, useStore } from '../store.js';
+import { me, members, setState, settings, useStore, workspace } from '../store.js';
 import { Avatar, Icon, copyText, toast } from '../ui.js';
 
 function Section({ title, lead, children }) {
@@ -44,35 +44,35 @@ export function SettingsPage() {
   };
 
   const origin = location.origin;
-  const bookmarklet = `javascript:(()=>{window.open('${origin}/#/new?kind=feedback&url='+encodeURIComponent(location.href),'_blank')})()`;
+  const bookmarklet = `javascript:(()=>{window.open('${origin}/#/new?ws=${workspace()?.id}&kind=feedback&url='+encodeURIComponent(location.href),'_blank')})()`;
 
   return html`<div class="page settings-page">
     <header class="page-head"><h1>Settings</h1></header>
 
-    <${Section} title="Workspace">
+    <${Section} title=${`Workspace: ${s.workspace_name}`} lead="Switch or add workspaces from the menu at the top of the sidebar.">
       <form class="form" onSubmit=${(e) => { e.preventDefault(); run(() => patch('/settings', ws), 'Workspace saved'); }}>
         <div class="field-grid">
           <label class="field"><span class="field-label">Name</span>
             <input value=${ws.workspace_name} onInput=${(e) => setWs({ ...ws, workspace_name: e.target.value })} /></label>
           <label class="field"><span class="field-label">Your site</span>
             <input type="url" value=${ws.site_url} onInput=${(e) => setWs({ ...ws, site_url: e.target.value })} />
-            <span class="hint">New demos load this site’s stylesheet.</span></label>
+            <span class="hint">Optional. New demos can load this site’s stylesheet.</span></label>
         </div>
         <div class="form-actions"><button class="btn">Save workspace</button></div>
       </form>
     <//>
 
-    <${Section} title="People" lead="Invite links work once and expire after 7 days. Send one to your partner on WhatsApp or email.">
+    <${Section} title="People" lead=${`Invites add someone to ${s.workspace_name} only, not your other workspaces. Links work once and expire after 7 days.`}>
       <ul class="people">
         ${members().map((m) => html`<li key=${m.id} class=${m.disabled ? 'disabled' : ''}>
           <${Avatar} id=${m.id} size=${30} />
           <span class="person"><strong>${m.name}${m.id === user.id ? ' (you)' : ''}</strong>
-            <span class="muted small">${m.email}${m.role === 'owner' ? ', owner' : ''}${m.disabled ? ', removed' : ''}</span></span>
+            <span class="muted small">${m.email}${m.role === 'owner' ? ', owner' : ''}</span></span>
           ${m.id !== user.id && !m.disabled && html`<span class="row gap">
             <button class="btn ghost small" onClick=${async () => { const r = await run(() => post(`/members/${m.id}/reset`)); if (r) setReset({ ...r, name: m.name }); }}>
               <${Icon} name="key-round" size=${14} /> Reset link</button>
             ${user.role === 'owner' && html`<button class="btn ghost danger small" onClick=${() => {
-              if (confirm(`Remove ${m.name}? They’re signed out and can’t sign back in. Their tickets and comments stay.`)) run(() => del(`/members/${m.id}`), 'Removed');
+              if (confirm(`Remove ${m.name} from ${s.workspace_name}? Their tickets and comments stay.`)) run(() => del(`/members/${m.id}`), 'Removed');
             }}>Remove</button>`}
           </span>`}
         </li>`)}
@@ -113,7 +113,7 @@ export function SettingsPage() {
       </form>
     <//>
 
-    <${Section} title="Send pages to Bench" lead="Drag this button to your bookmarks bar. On any page of your site, click it to start a feedback ticket with that page filled in.">
+    <${Section} title="Send pages to Bench" lead=${`Drag this button to your bookmarks bar. On any web page, click it to start a feedback ticket in ${s.workspace_name} with that page filled in.`}>
       <p><a class="btn bookmarklet" href=${bookmarklet} onClick=${(e) => { e.preventDefault(); toast('Drag it to your bookmarks bar instead of clicking'); }}>
         <${Icon} name="bookmark" size=${15} /> Send to Bench</a></p>
       <p class="muted small">${st.session.capture_enabled
@@ -131,7 +131,7 @@ export function SettingsPage() {
       </dl>
     <//>
 
-    <${Section} title="Backup" lead="A JSON file with every ticket, comment, spec revision, demo and milestone. Images stay in R2.">
+    <${Section} title="Backup" lead=${`A JSON file with every ticket, comment, spec revision, demo and milestone in ${s.workspace_name}. Images stay in R2.`}>
       <p><a class="btn" href="/api/export" download><${Icon} name="download" size=${15} /> Download backup</a></p>
     <//>
 

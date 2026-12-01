@@ -14,6 +14,11 @@ export class ApiError extends Error {
 export async function api(path, { method = 'GET', body, headers = {}, raw = false } = {}) {
   const opts = { method, headers: { ...headers }, credentials: 'same-origin' };
   if (method !== 'GET') opts.headers['x-bench'] = '1';
+  // Which workspace the app is showing; the server checks you belong to it.
+  try {
+    const ws = JSON.parse(localStorage.getItem('bench:ws') || 'null');
+    if (ws) opts.headers['x-bench-workspace'] = String(ws);
+  } catch { /* storage off */ }
   if (body !== undefined) {
     if (raw || body instanceof FormData || body instanceof Blob) opts.body = body;
     else {

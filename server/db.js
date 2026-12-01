@@ -2,7 +2,7 @@
 // so there is no separate migration step. To change the schema later, add a
 // new entry to MIGRATIONS (never edit an old one).
 
-import { all, first, now, run, stmt } from './util.js';
+import { HttpError, all, first, now, run, stmt } from './util.js';
 
 const V1 = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)`,
@@ -76,7 +76,32 @@ const V1 = [
     target_type TEXT NOT NULL, target_id INTEGER, title TEXT, data TEXT, created_at TEXT NOT NULL)`,
 ];
 
-const MIGRATIONS = [V1];
+// V2: workspaces. Existing data moves into workspace 1; everyone who already
+// had an account becomes a member of it.
+const SCOPED = ['tickets', 'specs', 'demos', 'milestones', 'views', 'activity', 'files', 'invites'];
+const V2 = [
+  `CREATE TABLE IF NOT EXISTS workspaces (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, site_url TEXT NOT NULL DEFAULT '',
+    created_by INTEGER, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS workspace_members (
+    workspace_id INTEGER NOT NULL, user_id INTEGER NOT NULL, role TEXT NOT NULL DEFAULT 'member',
+    last_read_activity INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, user_id))`,
+  ...SCOPED.map((t) => `ALTER TABLE ${t} ADD COLUMN workspace_id INTEGER NOT NULL DEFAULT 1`),
+  `CREATE INDEX IF NOT EXISTS tickets_ws ON tickets(workspace_id, status)`,
+  `CREATE INDEX IF NOT EXISTS activity_ws ON activity(workspace_id, id)`,
+  `CREATE INDEX IF NOT EXISTS files_ws ON files(workspace_id, id)`,
+  `INSERT INTO workspaces (id, name, site_url, created_by, created_at)
+     SELECT 1,
+       COALESCE((SELECT value FROM settings WHERE key = 'workspace_name'), 'Lug to Lug'),
+       COALESCE((SELECT value FROM settings WHERE key = 'site_url'), 'https://microbrands.store'),
+       (SELECT MIN(id) FROM users), datetime('now')
+     WHERE EXISTS (SELECT 1 FROM users)`,
+  `INSERT INTO workspace_members (workspace_id, user_id, role, last_read_activity, created_at)
+     SELECT 1, id, role, last_read_activity, created_at FROM users WHERE disabled = 0`,
+];
+
+const MIGRATIONS = [V1, V2];
 
 let ready = false;
 
@@ -99,15 +124,44 @@ export async function ensureSchema(db) {
   ready = true;
 }
 
-export async function getSettings(db) {
-  const rows = await all(db, `SELECT key, value FROM settings`);
-  const s = { workspace_name: 'Lug to Lug', site_url: 'https://microbrands.store' };
-  for (const r of rows) s[r.key] = r.value;
-  return s;
+export async function getMembers(db, wsId) {
+  return all(db,
+    `SELECT u.id, u.name, u.email, m.role, u.color, u.disabled, u.created_at
+       FROM workspace_members m JOIN users u ON u.id = m.user_id
+      WHERE m.workspace_id = ? ORDER BY u.id`, wsId);
 }
 
-export async function getMembers(db) {
-  return all(db, `SELECT id, name, email, role, color, disabled, created_at FROM users ORDER BY id`);
+export async function getMemberships(db, userId) {
+  return all(db,
+    `SELECT w.id, w.name, w.site_url, m.role, m.last_read_activity
+       FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+      WHERE m.user_id = ? ORDER BY w.id`, userId);
+}
+
+// Load the signed-in person's workspaces and pick the current one.
+export async function useMemberships(c, preferId) {
+  c.memberships = c.user ? await getMemberships(c.env.DB, c.user.id) : [];
+  c.ws = c.memberships.find((w) => w.id === Number(preferId)) || c.memberships[0] || null;
+}
+
+// Anything fetched by id may live in any workspace you belong to (links,
+// images). Switch the request to that workspace, or 404 if it isn't yours.
+export function own(c, row, what = 'That') {
+  const ws = row && c.memberships.find((w) => w.id === row.workspace_id);
+  if (!ws) throw new HttpError(404, `${what} doesn’t exist (it may have been deleted)`);
+  c.ws = ws;
+  return row;
+}
+
+export async function createWorkspace(db, userId, name, siteUrl) {
+  const t = now();
+  const row = await first(db, `INSERT INTO workspaces (name, site_url, created_by, created_at) VALUES (?, ?, ?, ?) RETURNING id`,
+    name, siteUrl, userId, t);
+  const last = await first(db, `SELECT COALESCE(MAX(id), 0) AS m FROM activity`);
+  await run(db, `INSERT INTO workspace_members (workspace_id, user_id, role, last_read_activity, created_at) VALUES (?, ?, 'owner', ?, ?)`,
+    row.id, userId, last.m, t);
+  await seedViews(db, row.id, userId);
+  return row.id;
 }
 
 // The default saved views ("bins" in Lighthouse terms), created at setup.
@@ -120,15 +174,11 @@ export const DEFAULT_VIEWS = [
   ['Recently closed', 'status:closed sort:updated'],
 ];
 
-export async function seedWorkspace(db, userId, settings) {
+export async function seedViews(db, wsId, userId) {
   const t = now();
-  const batch = DEFAULT_VIEWS.map(([name, query], i) =>
-    stmt(db, `INSERT INTO views (name, query, position, created_by, created_at) VALUES (?, ?, ?, ?, ?)`, name, query, i, userId, t),
-  );
-  for (const [k, v] of Object.entries(settings)) {
-    batch.push(stmt(db, `INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)`, k, v));
-  }
-  await db.batch(batch);
+  await db.batch(DEFAULT_VIEWS.map(([name, query], i) =>
+    stmt(db, `INSERT INTO views (workspace_id, name, query, position, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      wsId, name, query, i, userId, t)));
 }
 
 // Activity feed. `replaceWithinMin` collapses rapid repeats (e.g. autosaves)
@@ -139,8 +189,8 @@ export async function logActivity(c, { verb, type, targetId, title, data, replac
   if (replaceWithinMin) {
     const last = await first(
       db,
-      `SELECT id, created_at FROM activity WHERE user_id IS ? AND verb = ? AND target_type = ? AND target_id IS ? ORDER BY id DESC LIMIT 1`,
-      uid, verb, type, targetId,
+      `SELECT id, created_at FROM activity WHERE workspace_id = ? AND user_id IS ? AND verb = ? AND target_type = ? AND target_id IS ? ORDER BY id DESC LIMIT 1`,
+      c.ws.id, uid, verb, type, targetId,
     );
     if (last && Date.now() - Date.parse(last.created_at) < replaceWithinMin * 60000) {
       await run(db, `DELETE FROM activity WHERE id = ?`, last.id);
@@ -148,7 +198,7 @@ export async function logActivity(c, { verb, type, targetId, title, data, replac
   }
   await run(
     db,
-    `INSERT INTO activity (user_id, verb, target_type, target_id, title, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    uid, verb, type, targetId, title ?? null, data ? JSON.stringify(data) : null, now(),
+    `INSERT INTO activity (workspace_id, user_id, verb, target_type, target_id, title, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    c.ws.id, uid, verb, type, targetId, title ?? null, data ? JSON.stringify(data) : null, now(),
   );
 }
