@@ -55,7 +55,6 @@ function NewWorkspace({ onClose }) {
 function WorkspaceSwitcher() {
   const st = useStore();
   const [open, setOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
   const current = st.session.workspace;
   const list = st.session.workspaces || [];
   const unread = (id) => (st.pulse.workspaces || []).find((w) => w.id === id)?.unread || 0;
@@ -81,9 +80,8 @@ function WorkspaceSwitcher() {
         ${unread(w.id) && w.id !== current?.id ? html`<span class="badge">${unread(w.id)}</span>` : null}
       </button>`)}
       <div class="menu-sep"></div>
-      <button role="menuitem" onClick=${() => { setOpen(false); setCreating(true); }}><span class="ws-check"><${Icon} name="plus" size=${14} /></span>New workspace</button>
+      <button role="menuitem" onClick=${() => { setOpen(false); setState({ newWorkspace: true }); }}><span class="ws-check"><${Icon} name="plus" size=${14} /></span>New workspace</button>
     </div>`}
-    ${creating && html`<${NewWorkspace} onClose=${() => setCreating(false)} />`}
   </div>`;
 }
 
@@ -151,6 +149,7 @@ function Shell({ route }) {
     <${Sidebar} route=${route} onNavigate=${() => setMenu(false)} />
     <div class="scrim" onClick=${() => setMenu(false)}></div>
     <main class="main" id="main"><${Page} route=${route} /></main>
+    ${st.newWorkspace && html`<${NewWorkspace} onClose=${() => setState({ newWorkspace: false })} />`}
   </div>`;
 }
 
