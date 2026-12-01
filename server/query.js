@@ -1,0 +1,186 @@
+// Lighthouse-style ticket search: free text plus key:value filters.
+//
+//   status:open  status:todo,doing  status:closed     (state: works too)
+//   assignee:me  assignee:none  assignee:dana          (responsible: works too)
+//   kind:feedback|bug|feature|task                     (type: works too)
+//   tag:homepage  -tag:mobile                          (tagged: works too)
+//   milestone:"Launch"  milestone:none   spec:4   spec:none
+//   priority:high,urgent   by:me   due:overdue|soon|none   unread:yes
+//   page:/brands   #12   sort:updated|created|oldest|priority|due|title
+//
+// A leading "-" negates a filter. Values with spaces go in quotes.
+
+import { CLOSED, KINDS, OPEN, PRIORITIES, STATUSES, likeEscape } from './util.js';
+
+const STATUS_WORDS = {
+  open: OPEN, closed: CLOSED, all: null,
+  new: ['new'], untriaged: ['new'], triage: ['new'],
+  todo: ['todo'], 'to-do': ['todo'],
+  doing: ['doing'], progress: ['doing'], 'in-progress': ['doing'], wip: ['doing'],
+  review: ['review'], done: ['done'], resolved: ['done'], fixed: ['done'],
+  wontdo: ['wontdo'], wont: ['wontdo'], "won't": ['wontdo'], wontfix: ['wontdo'], invalid: ['wontdo'],
+};
+
+const KEY_ALIASES = {
+  state: 'status', status: 'status', is: 'status',
+  assignee: 'assignee', responsible: 'assignee', assigned: 'assignee', for: 'assignee',
+  by: 'by', author: 'by', reporter: 'by', creator: 'by',
+  kind: 'kind', type: 'kind',
+  tag: 'tag', tagged: 'tag', tags: 'tag',
+  milestone: 'milestone', ms: 'milestone',
+  spec: 'spec', priority: 'priority', pri: 'priority',
+  due: 'due', unread: 'unread', page: 'page', url: 'page', sort: 'sort', order: 'sort',
+};
+
+const SORTS = {
+  updated: 't.updated_at DESC',
+  created: 't.id DESC',
+  newest: 't.id DESC',
+  oldest: 't.id ASC',
+  number: 't.id DESC',
+  priority: `CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.updated_at DESC`,
+  due: 't.due_date IS NULL, t.due_date ASC, t.id DESC',
+  title: 't.title COLLATE NOCASE ASC',
+};
+
+export function tokenize(q) {
+  const out = [];
+  const re = /(-)?([a-z_]+):(?:"([^"]*)"|(\S+))|"([^"]*)"|(\S+)/gi;
+  let m;
+  while ((m = re.exec(q || ''))) {
+    if (m[2]) out.push({ neg: !!m[1], key: m[2].toLowerCase(), value: m[3] ?? m[4] ?? '', raw: m[0] });
+    else out.push({ text: m[5] ?? m[6] });
+  }
+  return out;
+}
+
+const list = (v) => String(v).toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
+
+function matchUsers(users, me, value) {
+  const ids = [];
+  let none = false;
+  for (const v of list(value)) {
+    if (v === 'me') ids.push(me);
+    else if (v === 'none' || v === 'nobody' || v === 'unassigned') none = true;
+    else
+      for (const u of users) {
+        const name = u.name.toLowerCase();
+        if (name.startsWith(v) || name.split(/\s+/).some((p) => p.startsWith(v)) || u.email.toLowerCase().startsWith(v)) ids.push(u.id);
+      }
+  }
+  return { ids: [...new Set(ids)], none };
+}
+
+// Returns { where: string[], params: any[], order: string }
+export function parseQuery(q, { me, users }) {
+  const where = [];
+  const params = [];
+  let order = null;
+
+  const add = (neg, clause, ...p) => {
+    where.push(neg ? `NOT (${clause})` : `(${clause})`);
+    params.push(...p);
+  };
+  const inList = (col, values) => `${col} IN (${values.map(() => '?').join(',')})`;
+
+  for (const tok of tokenize(q)) {
+    if (tok.text !== undefined) {
+      const ids = tok.text.match(/^#(\d+)$/);
+      if (ids) { add(false, 't.id = ?', Number(ids[1])); continue; }
+      const like = `%${likeEscape(tok.text)}%`;
+      add(false, `t.title LIKE ? ESCAPE '\\' OR t.body LIKE ? ESCAPE '\\' OR t.tags LIKE ? ESCAPE '\\' OR t.page_url LIKE ? ESCAPE '\\'`, like, like, like, like);
+      continue;
+    }
+    const key = KEY_ALIASES[tok.key];
+    const val = tok.value;
+    if (!key) {
+      // Unknown key: search for the whole thing as text (e.g. a pasted URL).
+      const like = `%${likeEscape(tok.raw)}%`;
+      add(false, `t.title LIKE ? ESCAPE '\\' OR t.body LIKE ? ESCAPE '\\' OR t.page_url LIKE ? ESCAPE '\\'`, like, like, like);
+      continue;
+    }
+    switch (key) {
+      case 'status': {
+        let values = [];
+        let isAll = false;
+        for (const v of list(val)) {
+          if (STATUS_WORDS[v] === null) isAll = true;
+          else if (STATUS_WORDS[v]) values.push(...STATUS_WORDS[v]);
+        }
+        if (isAll) break;
+        values = [...new Set(values)].filter((s) => STATUSES.includes(s));
+        if (values.length) add(tok.neg, inList('t.status', values), ...values);
+        break;
+      }
+      case 'kind': {
+        const values = list(val).map((v) => (v === 'features' ? 'feature' : v.replace(/s$/, ''))).filter((v) => KINDS.includes(v));
+        if (values.length) add(tok.neg, inList('t.kind', values), ...values);
+        break;
+      }
+      case 'priority': {
+        const values = list(val).filter((v) => PRIORITIES.includes(v));
+        if (values.length) add(tok.neg, inList('t.priority', values), ...values);
+        break;
+      }
+      case 'assignee':
+      case 'by': {
+        const col = key === 'assignee' ? 't.assignee_id' : 't.created_by';
+        const { ids, none } = matchUsers(users, me, val);
+        const parts = [];
+        if (ids.length) parts.push(inList(col, ids));
+        if (none) parts.push(`${col} IS NULL`);
+        if (!parts.length) parts.push('0'); // nobody matched
+        add(tok.neg, parts.join(' OR '), ...ids);
+        break;
+      }
+      case 'tag': {
+        const tags = list(val).map((t) => t.replace(/^#/, ''));
+        if (!tags.length) break;
+        add(tok.neg, tags.map(() => `(' ' || t.tags || ' ') LIKE ? ESCAPE '\\'`).join(' OR '), ...tags.map((t) => `% ${likeEscape(t)} %`));
+        break;
+      }
+      case 'milestone':
+      case 'spec': {
+        const col = key === 'milestone' ? 't.milestone_id' : 't.spec_id';
+        const table = key === 'milestone' ? 'milestones' : 'specs';
+        const v = val.trim();
+        if (/^(none|no|null)$/i.test(v)) add(tok.neg, `${col} IS NULL`);
+        else if (/^(any|yes)$/i.test(v)) add(tok.neg, `${col} IS NOT NULL`);
+        else if (/^\d+$/.test(v)) add(tok.neg, `${col} = ?`, Number(v));
+        else add(tok.neg, `${col} IN (SELECT id FROM ${table} WHERE title LIKE ? ESCAPE '\\')`, `%${likeEscape(v)}%`);
+        break;
+      }
+      case 'due': {
+        const v = val.toLowerCase();
+        const open = `t.status IN ('new','todo','doing','review')`;
+        if (v === 'overdue') add(tok.neg, `t.due_date < date('now') AND ${open}`);
+        else if (v === 'soon' || v === 'week') add(tok.neg, `t.due_date BETWEEN date('now') AND date('now', '+7 day')`);
+        else if (v === 'today') add(tok.neg, `t.due_date = date('now')`);
+        else if (v === 'none') add(tok.neg, `t.due_date IS NULL`);
+        else if (v === 'any' || v === 'yes') add(tok.neg, `t.due_date IS NOT NULL`);
+        break;
+      }
+      case 'unread': {
+        const clause = `t.updated_by IS NOT ? AND (r.read_at IS NULL OR r.read_at < t.updated_at)`;
+        add(/^(no|false|0)$/i.test(val) !== tok.neg, clause, me);
+        break;
+      }
+      case 'page':
+        add(tok.neg, `t.page_url LIKE ? ESCAPE '\\'`, `%${likeEscape(val)}%`);
+        break;
+      case 'sort': {
+        const v = val.toLowerCase().replace(/^-/, '');
+        if (SORTS[v]) order = SORTS[v];
+        break;
+      }
+    }
+  }
+  return { where, params, order };
+}
+
+export function sortKey(q) {
+  for (const tok of tokenize(q)) if (tok.key && KEY_ALIASES[tok.key] === 'sort') return tok.value.toLowerCase();
+  return null;
+}
+
+export const DEFAULT_ORDER = SORTS.updated;

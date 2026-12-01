@@ -1,0 +1,20 @@
+# Cloudflare Pages project config for Bench.
+# `npm run setup` fills in database_id for you (or run `npx wrangler d1 create bench-db`
+# and paste the id it prints).
+name = "bench"
+pages_build_output_dir = "./public"
+compatibility_date = "2025-09-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bench-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "bench-files"
+
+# Optional "Capture page" button (screenshots a live URL with Cloudflare Browser Rendering).
+# Set these as secrets instead of here:
+#   npx wrangler pages secret put CF_ACCOUNT_ID
+#   npx wrangler pages secret put CF_API_TOKEN     (token needs "Browser Rendering - Edit")

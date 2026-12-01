@@ -1,0 +1,117 @@
+// Labels and formatting shared across the app.
+
+export const STATUSES = [
+  { id: 'new', label: 'New', hint: 'Not triaged yet' },
+  { id: 'todo', label: 'To do', hint: 'Agreed, not started' },
+  { id: 'doing', label: 'Doing', hint: 'Someone is on it' },
+  { id: 'review', label: 'Review', hint: 'Ready to check' },
+  { id: 'done', label: 'Done', hint: 'Finished' },
+  { id: 'wontdo', label: 'Won’t do', hint: 'Closed without doing it' },
+];
+export const BOARD_STATUSES = ['new', 'todo', 'doing', 'review', 'done'];
+export const OPEN = ['new', 'todo', 'doing', 'review'];
+export const isClosed = (s) => s === 'done' || s === 'wontdo';
+
+export const KINDS = [
+  { id: 'feedback', label: 'Feedback', icon: 'megaphone' },
+  { id: 'bug', label: 'Bug', icon: 'bug' },
+  { id: 'feature', label: 'Feature', icon: 'sparkles' },
+  { id: 'task', label: 'Task', icon: 'square-check' },
+];
+export const PRIORITIES = [
+  { id: 'urgent', label: 'Urgent' },
+  { id: 'high', label: 'High' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'low', label: 'Low' },
+];
+export const SPEC_STATUSES = [
+  { id: 'draft', label: 'Draft' },
+  { id: 'review', label: 'In review' },
+  { id: 'agreed', label: 'Agreed' },
+  { id: 'shipped', label: 'Shipped' },
+];
+
+const find = (list, id) => list.find((x) => x.id === id);
+export const statusLabel = (id) => find(STATUSES, id)?.label || id;
+export const kindOf = (id) => find(KINDS, id) || KINDS[3];
+export const priorityLabel = (id) => find(PRIORITIES, id)?.label || id;
+export const specStatusLabel = (id) => find(SPEC_STATUSES, id)?.label || id;
+
+export function ago(iso) {
+  if (!iso) return '';
+  const t = Date.parse(iso);
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 45) return 'just now';
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  if (s < 86400 * 2) return 'yesterday';
+  if (s < 86400 * 7) return `${Math.floor(s / 86400)} days ago`;
+  return shortDate(iso);
+}
+
+export function shortDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso.length === 10 ? iso + 'T12:00:00' : iso);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+export function fullDate(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export function dayLabel(iso) {
+  const d = new Date(iso);
+  const today = new Date();
+  const y = new Date(Date.now() - 864e5);
+  if (d.toDateString() === today.toDateString()) return 'Today';
+  if (d.toDateString() === y.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+export function dueInfo(due, status) {
+  if (!due) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const overdue = due < today && !isClosed(status);
+  return { label: due === today ? 'Due today' : `Due ${shortDate(due)}`, overdue, today: due === today };
+}
+
+export function bytes(n) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export function initials(name = '') {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
+export const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+// Pull quick-add tokens out of a title: "Header wraps kind:bug tag:brands"
+export function parseQuickAdd(text) {
+  const out = { title: '' };
+  const rest = [];
+  for (const word of text.split(/\s+/)) {
+    const m = word.match(/^(kind|type|tag|tags|priority|pri|status|assignee|due):(.+)$/i);
+    if (!m) { rest.push(word); continue; }
+    const key = m[1].toLowerCase();
+    const val = m[2].toLowerCase();
+    if ((key === 'kind' || key === 'type') && KINDS.some((k) => k.id === val)) out.kind = val;
+    else if (key === 'tag' || key === 'tags') out.tags = [out.tags, val.replace(/,/g, ' ')].filter(Boolean).join(' ');
+    else if ((key === 'priority' || key === 'pri') && PRIORITIES.some((p) => p.id === val)) out.priority = val;
+    else if (key === 'status' && STATUSES.some((s) => s.id === val)) out.status = val;
+    else if (key === 'assignee') out.assignee = val;
+    else if (key === 'due' && /^\d{4}-\d{2}-\d{2}$/.test(val)) out.due_date = val;
+    else rest.push(word);
+  }
+  out.title = rest.join(' ').trim();
+  return out;
+}
+
+export function stripStatus(q) {
+  return (q || '').replace(/(^|\s)-?(status|state|is):\S+/gi, ' ').replace(/\s+/g, ' ').trim();
+}

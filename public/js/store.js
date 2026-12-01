@@ -1,0 +1,118 @@
+// App-wide state (who you are, members, saved views…) and the hash router.
+
+import { useEffect, useReducer, useState } from 'preact';
+import { get } from './api.js';
+
+let state = {
+  session: null, // { user, members, settings, capture_enabled }
+  needsSetup: false,
+  views: [],
+  milestones: [],
+  specs: [],
+  pulse: { unread: 0, latest: 0 },
+  tick: 0, // bumps when someone else changed something; pages reload on it
+};
+const subs = new Set();
+
+export const getState = () => state;
+export function setState(patch) {
+  state = { ...state, ...(typeof patch === 'function' ? patch(state) : patch) };
+  subs.forEach((f) => f());
+}
+export function useStore() {
+  const [, force] = useReducer((x) => x + 1, 0);
+  useEffect(() => {
+    subs.add(force);
+    return () => subs.delete(force);
+  }, []);
+  return state;
+}
+
+export const me = () => state.session?.user;
+export const members = () => state.session?.members || [];
+export const activeMembers = () => members().filter((m) => !m.disabled);
+export const member = (id) => members().find((m) => m.id === id);
+export const firstName = (id) => (member(id)?.name || 'Someone').split(/\s+/)[0];
+export const settings = () => state.session?.settings || {};
+
+export async function loadSession() {
+  const s = await get('/session');
+  if (s.user) setState({ session: s, needsSetup: false });
+  else setState({ session: null, needsSetup: !!s.needs_setup });
+  return s;
+}
+
+export async function refreshLists() {
+  const [v, m, s] = await Promise.all([get('/views'), get('/milestones'), get('/specs')]);
+  setState({ views: v.views, milestones: m.milestones, specs: s.specs });
+}
+
+export const refreshViews = async () => setState({ views: (await get('/views')).views });
+export const refreshMilestones = async () => setState({ milestones: (await get('/milestones')).milestones });
+export const refreshSpecs = async () => setState({ specs: (await get('/specs')).specs });
+
+// Polls lightly so your partner's changes show up without reloading.
+let lastLatest = 0;
+export async function pollPulse() {
+  if (!state.session) return;
+  try {
+    const p = await get('/pulse');
+    const changed = lastLatest && p.latest !== lastLatest;
+    lastLatest = p.latest;
+    setState({ pulse: p });
+    if (changed) {
+      loadSession().catch(() => {});
+      refreshLists().catch(() => {});
+      setState((s) => ({ tick: s.tick + 1 }));
+    }
+  } catch { /* offline: try again later */ }
+}
+
+// ---------- router ----------
+
+function parse() {
+  const h = location.hash.slice(1) || '/tickets';
+  const i = h.indexOf('?');
+  let path = i < 0 ? h : h.slice(0, i);
+  try { path = decodeURIComponent(path); } catch { /* keep as is */ }
+  return { path, parts: path.split('/').filter(Boolean), query: new URLSearchParams(i < 0 ? '' : h.slice(i + 1)) };
+}
+
+export function useRoute() {
+  const [r, setR] = useState(parse);
+  useEffect(() => {
+    const f = () => setR(parse());
+    addEventListener('hashchange', f);
+    return () => removeEventListener('hashchange', f);
+  }, []);
+  return r;
+}
+
+export function go(path, { replace = false } = {}) {
+  const url = '#' + path;
+  if (replace) {
+    history.replaceState(null, '', url);
+    dispatchEvent(new HashChangeEvent('hashchange'));
+  } else location.hash = path;
+}
+
+export function ticketsUrl(q, extra = {}) {
+  const p = new URLSearchParams({ q, ...extra });
+  return `/tickets?${p.toString()}`;
+}
+
+// ---------- local preferences ----------
+export function pref(key, fallback) {
+  try {
+    const v = localStorage.getItem('bench:' + key);
+    return v === null ? fallback : JSON.parse(v);
+  } catch {
+    return fallback;
+  }
+}
+export function setPref(key, value) {
+  try {
+    if (value === undefined || value === null) localStorage.removeItem('bench:' + key);
+    else localStorage.setItem('bench:' + key, JSON.stringify(value));
+  } catch { /* private mode */ }
+}
