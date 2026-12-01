@@ -72,7 +72,7 @@ export default function (route) {
     const [signoffs, versions, tickets, demos, comments, files] = await Promise.all([
       all(db, `SELECT user_id, version, created_at FROM signoffs WHERE spec_id = ?`, spec.id),
       all(db, `SELECT id, version, title, user_id, created_at FROM spec_versions WHERE spec_id = ? ORDER BY version DESC`, spec.id),
-      all(db, `SELECT id, title, status, kind, priority, assignee_id, updated_at FROM tickets WHERE spec_id = ?
+      all(db, `SELECT id, number, title, status, kind, priority, assignee_id, updated_at FROM tickets WHERE spec_id = ?
                ORDER BY CASE WHEN status IN ('done','wontdo') THEN 1 ELSE 0 END, position`, spec.id),
       all(db, `SELECT id, title, device, updated_by, updated_at FROM demos WHERE spec_id = ? ORDER BY updated_at DESC`, spec.id),
       all(db, `SELECT * FROM comments WHERE parent_type = 'spec' AND parent_id = ? ORDER BY id`, spec.id),

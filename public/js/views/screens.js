@@ -18,7 +18,7 @@ const SCOPES = [
 ];
 
 function parentLink(f) {
-  if (f.parent_type === 'ticket') return html`<a href=${'#/t/' + f.parent_id}>#${f.parent_id} ${f.parent_title}</a>`;
+  if (f.parent_type === 'ticket') return html`<a href=${'#/t/' + f.parent_number}>#${f.parent_number} ${f.parent_title}</a>`;
   if (f.parent_type === 'spec') return html`<a href=${'#/specs/' + f.parent_id}>Spec: ${f.parent_title}</a>`;
   if (f.parent_type === 'demo') return html`<a href=${'#/demos/' + f.parent_id}>Demo: ${f.parent_title}</a>`;
   return html`<span class="muted">Not on a ticket yet</span>`;
@@ -65,7 +65,7 @@ export function ScreensPage({ route }) {
           const num = Number(String(n || '').replace('#', ''));
           if (!num) return;
           try {
-            await patch(`/files/${f.id}`, { parent_type: 'ticket', parent_id: num });
+            await patch(`/files/${f.id}`, { parent_type: 'ticket', parent_number: num });
             toast(`Attached to #${num}`);
             close();
             load();

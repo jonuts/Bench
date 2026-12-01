@@ -9,9 +9,12 @@ import { Avatar, Changes, Empty, ErrorNote, Icon, Loading, Time, nameOf } from '
 
 function target(a) {
   const t = a.title || 'something';
-  if (a.verb === 'deleted') return html`<span class="gone" dir="auto">${a.target_type === 'ticket' ? `#${a.target_id} ` : ''}${t}</span>`;
+  const num = a.ticket_number || (a.data ? JSON.parse(a.data).number : null);
+  if (a.verb === 'deleted' || (a.target_type === 'ticket' && !a.ticket_number)) {
+    return html`<span class="gone" dir="auto">${a.target_type === 'ticket' && num ? `#${num} ` : ''}${t}</span>`;
+  }
   switch (a.target_type) {
-    case 'ticket': return html`<a href=${'#/t/' + a.target_id}><span class="ref">#${a.target_id}</span> <span dir="auto">${t}</span></a>`;
+    case 'ticket': return html`<a href=${'#/t/' + num}><span class="ref">#${num}</span> <span dir="auto">${t}</span></a>`;
     case 'spec': return html`<a href=${'#/specs/' + a.target_id} dir="auto">${t}</a>`;
     case 'demo': return html`<a href=${'#/demos/' + a.target_id} dir="auto">${t}</a>`;
     case 'milestone': return html`<a href="#/milestones" dir="auto">${t}</a>`;

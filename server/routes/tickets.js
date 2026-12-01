@@ -7,7 +7,7 @@ import {
   notFound, now, oneOf, readJson, run, str,
 } from '../util.js';
 
-const LIST_COLUMNS = `t.id, t.title, t.kind, t.status, t.priority, t.assignee_id, t.milestone_id, t.spec_id, t.tags,
+const LIST_COLUMNS = `t.id, t.number, t.title, t.kind, t.status, t.priority, t.assignee_id, t.milestone_id, t.spec_id, t.tags,
   t.due_date, t.page_url, t.position, t.created_by, t.updated_by, t.created_at, t.updated_at, t.closed_at,
   (SELECT COUNT(*) FROM comments c WHERE c.parent_type = 'ticket' AND c.parent_id = t.id AND c.body != '') AS comment_count,
   (SELECT COUNT(*) FROM files f WHERE f.parent_type = 'ticket' AND f.parent_id = t.id) AS file_count,
@@ -116,8 +116,15 @@ export async function touchTicket(db, ticketId, userId) {
   await run(db, `UPDATE tickets SET updated_at = ?, updated_by = ? WHERE id = ?`, now(), userId, ticketId);
 }
 
-async function getTicket(c, ticketId) {
-  return own(c, await first(c.env.DB, `SELECT * FROM tickets WHERE id = ?`, ticketId), `Ticket #${ticketId}`);
+// URLs and #refs use the ticket's number within the current workspace.
+async function getTicket(c, number) {
+  const t = await first(c.env.DB, `SELECT * FROM tickets WHERE workspace_id = ? AND number = ?`, c.ws.id, number);
+  if (!t) throw notFound(`Ticket #${number} doesn’t exist in this workspace (it may have been deleted)`);
+  return t;
+}
+
+async function nextNumber(c) {
+  return (await first(c.env.DB, `SELECT COALESCE(MAX(number), 0) + 1 AS n FROM tickets WHERE workspace_id = ?`, c.ws.id)).n;
 }
 
 export default function (route) {
@@ -135,10 +142,10 @@ export default function (route) {
     const status = f.status || 'new';
     const t = now();
     const row = await first(db,
-      `INSERT INTO tickets (workspace_id, title, body, kind, status, priority, assignee_id, milestone_id, spec_id, tags, due_date, page_url,
+      `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, assignee_id, milestone_id, spec_id, tags, due_date, page_url,
          position, created_by, updated_by, created_at, updated_at, closed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-      c.ws.id, f.title, f.body || '', f.kind || 'task', status, f.priority || 'normal', f.assignee_id ?? null, f.milestone_id ?? null,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, number`,
+      c.ws.id, await nextNumber(c), f.title, f.body || '', f.kind || 'task', status, f.priority || 'normal', f.assignee_id ?? null, f.milestone_id ?? null,
       f.spec_id ?? null, f.tags || '', f.due_date ?? null, f.page_url || '', await topPosition(c, status),
       c.user.id, c.user.id, t, t, CLOSED.includes(status) ? t : null);
     const fileIds = (Array.isArray(b.file_ids) ? b.file_ids : []).map(id).filter(Boolean).slice(0, 50);
@@ -148,8 +155,8 @@ export default function (route) {
         row.id, c.ws.id, ...fileIds);
     }
     await run(db, `INSERT OR REPLACE INTO ticket_reads (user_id, ticket_id, read_at) VALUES (?, ?, ?)`, c.user.id, row.id, t);
-    await logActivity(c, { verb: 'created', type: 'ticket', targetId: row.id, title: f.title, data: { kind: f.kind || 'task' } });
-    return json({ ticket: await getTicket(c, row.id) });
+    await logActivity(c, { verb: 'created', type: 'ticket', targetId: row.id, title: f.title, data: { kind: f.kind || 'task', number: row.number } });
+    return json({ ticket: await getTicket(c, row.number) });
   });
 
   route('GET', '/api/tickets/:id', async (c) => {
@@ -188,11 +195,11 @@ export default function (route) {
       await run(db, `UPDATE tickets SET ${sets.join(', ')} WHERE id = ?`,
         ...keys.map((k) => f[k]), ...(touch ? [now(), c.user.id] : []), ticket.id);
     }
-    await recordChanges(c, { id: ticket.id, title: f.title || ticket.title }, changes);
+    await recordChanges(c, { id: ticket.id, number: ticket.number, title: f.title || ticket.title }, changes);
     if (changes.length) {
       await run(db, `INSERT OR REPLACE INTO ticket_reads (user_id, ticket_id, read_at) VALUES (?, ?, ?)`, c.user.id, ticket.id, now());
     }
-    return json({ ticket: await getTicket(c, ticket.id) });
+    return json({ ticket: await getTicket(c, ticket.number) });
   });
 
   route('DELETE', '/api/tickets/:id', async (c) => {
@@ -208,7 +215,7 @@ export default function (route) {
       db.prepare(`DELETE FROM ticket_reads WHERE ticket_id = ?`).bind(ticket.id),
       db.prepare(`DELETE FROM tickets WHERE id = ?`).bind(ticket.id),
     ]);
-    await logActivity(c, { verb: 'deleted', type: 'ticket', targetId: ticket.id, title: ticket.title });
+    await logActivity(c, { verb: 'deleted', type: 'ticket', targetId: ticket.id, title: ticket.title, data: { number: ticket.number } });
     return json({ ok: true });
   });
 

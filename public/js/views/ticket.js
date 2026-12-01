@@ -120,7 +120,7 @@ export function TicketPage({ id }) {
 
   const addScreens = async (files) => {
     setUploading(files.length);
-    await uploadAll(files, { parent_type: 'ticket', parent_id: id }, () => setUploading((n) => n - 1));
+    await uploadAll(files, { parent_type: 'ticket', parent_id: data.ticket.id }, () => setUploading((n) => n - 1));
     setUploading(0);
     reload();
   };
@@ -130,9 +130,7 @@ export function TicketPage({ id }) {
 
   useEffect(() => {
     if (!data) return;
-    document.title = `#${data.ticket.id} ${data.ticket.title} · Bench`;
-    // Opened a link to a ticket in another workspace: follow it there.
-    if (data.ticket.workspace_id !== workspace()?.id) switchWorkspace(data.ticket.workspace_id, { stay: true });
+    document.title = `#${data.ticket.number} ${data.ticket.title} · Bench`;
   }, [data]);
 
   if (error) return html`<div class="page"><${ErrorNote} error=${error} retry=${reload} /><p><a href="#/tickets">Back to tickets</a></p></div>`;
@@ -141,7 +139,7 @@ export function TicketPage({ id }) {
 
   const update = async (fields) => {
     try {
-      const r = await patch(`/tickets/${t.id}`, fields);
+      const r = await patch(`/tickets/${t.number}`, fields);
       setData((d) => ({ ...d, ticket: r.ticket }));
       reload();
       refreshViews();
@@ -150,10 +148,10 @@ export function TicketPage({ id }) {
     }
   };
   const remove = async () => {
-    if (!confirm(`Delete #${t.id}? Its comments and screens are deleted too. This can’t be undone.`)) return;
+    if (!confirm(`Delete #${t.number}? Its comments and screens are deleted too. This can’t be undone.`)) return;
     try {
-      await del(`/tickets/${t.id}`);
-      toast(`Deleted #${t.id}`);
+      await del(`/tickets/${t.number}`);
+      toast(`Deleted #${t.number}`);
       refreshViews();
       go(sessionStorage.getItem('bench:lastList') || ticketsUrl('status:open'));
     } catch (e) { toast(e.message, 'error'); }
@@ -165,11 +163,11 @@ export function TicketPage({ id }) {
   const back = sessionStorage.getItem('bench:lastList') || ticketsUrl('status:open');
 
   return html`<div class="page ticket-page">
-    <${DropVeil} show=${dropping} label=${`Drop to add screens to #${t.id}`} />
+    <${DropVeil} show=${dropping} label=${`Drop to add screens to #${t.number}`} />
     <a class="back" href=${'#' + back}><${Icon} name="chevron-left" size=${15} /> Tickets</a>
     <header class="ticket-head">
       <div class="ticket-kicker">
-        <span class="ticket-num">#${t.id}</span>
+        <span class="ticket-num">#${t.number}</span>
         <span class="kind-label"><${Icon} name=${kindOf(t.kind).icon} size=${14} /> ${kindOf(t.kind).label}</span>
         ${due && html`<span class=${'due' + (due.overdue ? ' overdue' : '')}>${due.overdue ? 'Overdue, ' + due.label.toLowerCase() : due.label}</span>`}
       </div>
@@ -319,12 +317,12 @@ export function NewTicketPage({ route }) {
       setPref('lastKind', f.kind);
       refreshViews();
       if (another) {
-        toast(`Created #${r.ticket.id}. Ready for the next one.`);
+        toast(`Created #${r.ticket.number}. Ready for the next one.`);
         setF((x) => ({ ...x, title: '', body: '', tags: x.tags, due_date: '' }));
         setFiles([]);
         titleRef.current?.focus();
       } else {
-        go(`/t/${r.ticket.id}`);
+        go(`/t/${r.ticket.number}`);
       }
     } catch (e) {
       toast(e.message, 'error');

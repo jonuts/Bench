@@ -87,9 +87,9 @@ function QuickAdd({ status, onAdded, autoFocus, onCancel, compact }) {
 function TicketRow({ t }) {
   const due = dueInfo(t.due_date, t.status);
   const tags = t.tags ? t.tags.split(' ') : [];
-  return html`<a class=${'trow' + (t.unread ? ' unread' : '') + (isClosed(t.status) ? ' closed' : '')} href=${'#/t/' + t.id}>
+  return html`<a class=${'trow' + (t.unread ? ' unread' : '') + (isClosed(t.status) ? ' closed' : '')} href=${'#/t/' + t.number}>
     <span class="trow-status">${t.unread ? html`<span class="unread-dot" title="Changed since you last looked"></span>` : null}<${Dial} status=${t.status} /></span>
-    <span class="trow-num">${t.id}</span>
+    <span class="trow-num">${t.number}</span>
     <span class="trow-title"><${KindIcon} kind=${t.kind} /><span dir="auto">${t.title}</span></span>
     <span class="trow-meta">
       <${Priority} priority=${t.priority} />
@@ -105,14 +105,14 @@ function TicketRow({ t }) {
 
 function Card({ t, onDragStart, onDragEnd, dragging }) {
   const due = dueInfo(t.due_date, t.status);
-  return html`<a class=${'card' + (dragging ? ' dragging' : '') + (t.unread ? ' unread' : '')} href=${'#/t/' + t.id}
-    draggable="true" data-id=${t.id}
-    onDragStart=${(e) => { e.dataTransfer.setData('text/x-bench-ticket', String(t.id)); e.dataTransfer.effectAllowed = 'move'; onDragStart(t.id); }}
+  return html`<a class=${'card' + (dragging ? ' dragging' : '') + (t.unread ? ' unread' : '')} href=${'#/t/' + t.number}
+    draggable="true" data-id=${t.number}
+    onDragStart=${(e) => { e.dataTransfer.setData('text/x-bench-ticket', String(t.number)); e.dataTransfer.effectAllowed = 'move'; onDragStart(t.number); }}
     onDragEnd=${onDragEnd}>
     ${t.cover_id ? html`<span class="card-cover"><img src=${`/api/files/${t.cover_id}/thumb`} alt="" loading="lazy" draggable="false" /></span>` : null}
     <span class="card-title" dir="auto">${t.title}</span>
     <span class="card-meta">
-      <span class="card-num">${t.unread ? html`<span class="unread-dot"></span>` : null}<${KindIcon} kind=${t.kind} size=${13} />${t.id}</span>
+      <span class="card-num">${t.unread ? html`<span class="unread-dot"></span>` : null}<${KindIcon} kind=${t.kind} size=${13} />${t.number}</span>
       <${Priority} priority=${t.priority} />
       ${due && html`<span class=${'due' + (due.overdue ? ' overdue' : '')}>${due.label.replace('Due ', '')}</span>`}
       ${t.comment_count ? html`<span class="meta-count"><${Icon} name="message-square" size=${12} />${t.comment_count}</span>` : null}
@@ -147,7 +147,7 @@ function Board({ tickets, setTickets, reload, q }) {
   };
 
   const move = async (id, status, index) => {
-    const col = tickets.filter((t) => t.status === status && t.id !== id).sort((a, b) => a.position - b.position);
+    const col = tickets.filter((t) => t.status === status && t.number !== id).sort((a, b) => a.position - b.position);
     let position = 0;
     if (col.length) {
       if (index <= 0) position = col[0].position - 1;
@@ -155,7 +155,7 @@ function Board({ tickets, setTickets, reload, q }) {
       else position = (col[index - 1].position + col[index].position) / 2;
     }
     const before = tickets;
-    setTickets(tickets.map((t) => (t.id === id ? { ...t, status, position, updated_at: new Date().toISOString() } : t)));
+    setTickets(tickets.map((t) => (t.number === id ? { ...t, status, position, updated_at: new Date().toISOString() } : t)));
     try {
       await patch(`/tickets/${id}`, { status, position });
       refreshViews();
@@ -193,7 +193,7 @@ function Board({ tickets, setTickets, reload, q }) {
             onAdded=${() => { reload(); }} />`}
           ${items.slice(0, s === 'done' ? DONE_LIMIT : undefined).map((t, i) => html`
             ${over && over.s === s && over.index === i ? html`<div class="drop-line"></div>` : null}
-            <${Card} key=${t.id} t=${t} dragging=${dragId === t.id}
+            <${Card} key=${t.id} t=${t} dragging=${dragId === t.number}
               onDragStart=${setDragId} onDragEnd=${() => { setDragId(null); setOver(null); }} />`)}
           ${over && over.s === s && over.index >= Math.min(items.length, s === 'done' ? DONE_LIMIT : Infinity) ? html`<div class="drop-line"></div>` : null}
           ${!items.length && !adding ? html`<p class="col-empty">Nothing here</p>` : null}

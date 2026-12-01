@@ -37,7 +37,7 @@ const SORTS = {
   created: 't.id DESC',
   newest: 't.id DESC',
   oldest: 't.id ASC',
-  number: 't.id DESC',
+  number: 't.number DESC',
   priority: `CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.updated_at DESC`,
   due: 't.due_date IS NULL, t.due_date ASC, t.id DESC',
   title: 't.title COLLATE NOCASE ASC',
@@ -86,7 +86,7 @@ export function parseQuery(q, { me, users }) {
   for (const tok of tokenize(q)) {
     if (tok.text !== undefined) {
       const ids = tok.text.match(/^#(\d+)$/);
-      if (ids) { add(false, 't.id = ?', Number(ids[1])); continue; }
+      if (ids) { add(false, 't.number = ?', Number(ids[1])); continue; }
       const like = `%${likeEscape(tok.text)}%`;
       add(false, `t.title LIKE ? ESCAPE '\\' OR t.body LIKE ? ESCAPE '\\' OR t.tags LIKE ? ESCAPE '\\' OR t.page_url LIKE ? ESCAPE '\\'`, like, like, like, like);
       continue;

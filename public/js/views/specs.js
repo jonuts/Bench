@@ -311,9 +311,9 @@ export function SpecPage({ id, route }) {
         <a class="btn ghost small" href=${`#/new?spec=${spec.id}&kind=task`}><${Icon} name="plus" size=${14} /> New ticket</a>
       </header>
       ${tickets.length ? html`<div class="list compact">
-        ${tickets.map((t) => html`<a class=${'trow' + (isClosed(t.status) ? ' closed' : '')} href=${'#/t/' + t.id} key=${t.id}>
+        ${tickets.map((t) => html`<a class=${'trow' + (isClosed(t.status) ? ' closed' : '')} href=${'#/t/' + t.number} key=${t.id}>
           <span class="trow-status"><${Dial} status=${t.status} /></span>
-          <span class="trow-num">${t.id}</span>
+          <span class="trow-num">${t.number}</span>
           <span class="trow-title"><${KindIcon} kind=${t.kind} /><span dir="auto">${t.title}</span></span>
           <span class="trow-who"><${Avatar} id=${t.assignee_id} size=${20} showEmpty=${false} /></span>
         </a>`)}

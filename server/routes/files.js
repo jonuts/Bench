@@ -81,7 +81,7 @@ export default function (route) {
     if (scope === 'specs') where.push(`f.parent_type IN ('spec', 'demo')`);
     if (before) where.push(`f.id < ${before}`);
     const files = await all(db,
-      `SELECT f.*, COALESCE(t.title, s.title, d.title) AS parent_title, t.status AS parent_status
+      `SELECT f.*, COALESCE(t.title, s.title, d.title) AS parent_title, t.status AS parent_status, t.number AS parent_number
          FROM files f
          LEFT JOIN tickets t ON f.parent_type = 'ticket' AND t.id = f.parent_id
          LEFT JOIN specs s ON f.parent_type = 'spec' AND s.id = f.parent_id
@@ -119,7 +119,13 @@ export default function (route) {
         sets.push('parent_type = NULL', 'parent_id = NULL', 'comment_id = NULL');
       } else {
         const type = oneOf(b.parent_type, Object.keys(PARENTS), 'parent_type');
-        const parent = await parentInfo(c, type, id(b.parent_id));
+        let pid = id(b.parent_id);
+        if (type === 'ticket' && b.parent_number !== undefined) {
+          const t = await first(db, `SELECT id FROM tickets WHERE workspace_id = ? AND number = ?`, c.ws.id, id(b.parent_number));
+          if (!t) throw bad(`There’s no ticket #${b.parent_number} in this workspace`);
+          pid = t.id;
+        }
+        const parent = await parentInfo(c, type, pid);
         sets.push('parent_type = ?', 'parent_id = ?', 'comment_id = NULL');
         vals.push(type, parent.id);
         if (type === 'ticket' && !(f.parent_type === 'ticket' && f.parent_id === parent.id)) attachedTo = parent;

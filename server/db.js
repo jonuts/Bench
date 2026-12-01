@@ -101,7 +101,16 @@ const V2 = [
      SELECT 1, id, role, last_read_activity, created_at FROM users WHERE disabled = 0`,
 ];
 
-const MIGRATIONS = [V1, V2];
+// V3: ticket numbers count from 1 in each workspace. Workspace 1 keeps the
+// numbers it already had; other workspaces are renumbered in order.
+const V3 = [
+  `ALTER TABLE tickets ADD COLUMN number INTEGER NOT NULL DEFAULT 0`,
+  `UPDATE tickets SET number = CASE WHEN workspace_id = 1 THEN id
+     ELSE (SELECT COUNT(*) FROM tickets t2 WHERE t2.workspace_id = tickets.workspace_id AND t2.id <= tickets.id) END`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS tickets_number ON tickets(workspace_id, number)`,
+];
+
+const MIGRATIONS = [V1, V2, V3];
 
 let ready = false;
 

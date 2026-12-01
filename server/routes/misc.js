@@ -62,7 +62,9 @@ export default function (route) {
   route('GET', '/api/activity', async (c) => {
     const before = id(c.url.searchParams.get('before'));
     const items = await all(c.env.DB,
-      `SELECT * FROM activity WHERE workspace_id = ? ${before ? 'AND id < ?' : ''} ORDER BY id DESC LIMIT 60`, c.ws.id, ...(before ? [before] : []));
+      `SELECT a.*, t.number AS ticket_number FROM activity a
+         LEFT JOIN tickets t ON a.target_type = 'ticket' AND t.id = a.target_id
+        WHERE a.workspace_id = ? ${before ? 'AND a.id < ?' : ''} ORDER BY a.id DESC LIMIT 60`, c.ws.id, ...(before ? [before] : []));
     return json({ items, last_read: c.ws.last_read_activity });
   });
 
