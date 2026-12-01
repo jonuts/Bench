@@ -14,7 +14,7 @@ export const MARK_COLORS = [
   { hex: '#ffffff', label: 'White' },
 ];
 const HIGHLIGHT = '#ffd400';
-const FONT = '"Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif';
+const FONT = '"Barlow", system-ui, -apple-system, "Segoe UI", sans-serif';
 
 const TOOLS = [
   { id: 'select', label: 'Select and move', icon: 'mouse-pointer-2', key: 'v' },

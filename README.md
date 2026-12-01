@@ -161,5 +161,6 @@ scripts/setup.mjs    the one-time Cloudflare setup
 
 To change the database later, add a new entry to `MIGRATIONS` in `server/db.js`.
 
-Icons are from Lucide (ISC licence). Fonts are Public Sans and Source Serif 4, the same
-as Lug to Lug.
+Icons are from Lucide (ISC licence). Fonts are Barlow Condensed (headings) and Barlow
+(everything else), loaded from Google Fonts. The palette is graphite ink on cool grey
+paper with a signal-orange accent, chosen to be distinct from Lug to Lug.
