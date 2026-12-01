@@ -112,6 +112,12 @@ export async function recordChanges(c, ticket, changes) {
   }
 }
 
+// The ticket/spec/demo a comment sits on; 404 unless you're in its workspace.
+async function commentParent(c, cm) {
+  const table = { ticket: 'tickets', spec: 'specs', demo: 'demos' }[cm.parent_type];
+  return own(c, await first(c.env.DB, `SELECT id, workspace_id FROM ${table} WHERE id = ?`, cm.parent_id), 'That comment');
+}
+
 export async function touchTicket(db, ticketId, userId) {
   await run(db, `UPDATE tickets SET updated_at = ?, updated_by = ? WHERE id = ?`, now(), userId, ticketId);
 }
@@ -265,6 +271,7 @@ export default function (route) {
     const cm = await first(db, `SELECT * FROM comments WHERE id = ?`, id(c.params.id));
     if (!cm) throw notFound();
     if (cm.user_id !== c.user.id) throw forbidden('You can only edit your own comments');
+    await commentParent(c, cm);
     const b = await readJson(c);
     const body = String(b.body ?? '').trim().slice(0, 50000);
     if (!body && !cm.changes) throw bad('Comment can’t be empty');
@@ -277,6 +284,7 @@ export default function (route) {
     const cm = await first(db, `SELECT * FROM comments WHERE id = ?`, id(c.params.id));
     if (!cm) throw notFound();
     if (cm.user_id !== c.user.id) throw forbidden('You can only delete your own comments');
+    await commentParent(c, cm);
     // Keep the attached screens on the ticket; just detach them from the comment.
     await db.batch([
       db.prepare(`UPDATE files SET comment_id = NULL WHERE comment_id = ?`).bind(cm.id),

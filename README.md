@@ -122,8 +122,14 @@ The Workers Free plan includes 10 minutes of browser time a day (at most one cap
 
 - Passwords are hashed with PBKDF2; sessions are random tokens in an HttpOnly cookie,
   stored hashed. Sign-in is rate-limited.
-- Sign-up only works through invite links (7 days, single use). Either of you can
-  make a password-reset link for the other in Settings.
+- Sign-up only works through invite links (7 days, single use). Each invite adds the
+  person to one workspace only.
+- Everything is checked against workspace membership on the server: lists, links to
+  tickets, specs, demos, files and comments, and exports.
+- In Settings you can make a password-reset link for someone only if every workspace
+  they're in is one you're in too, because a password opens all of them.
+- Locked out yourself? From your computer: `npx wrangler login`, then
+  `npm run reset-link -- you@example.com https://your-bench.pages.dev`.
 - Uploaded files and demos are only served to signed-in users. Demos run in a sandbox,
   so their scripts can't reach Bench or your session.
 - Want a second lock? Put the site behind Cloudflare Access (Zero Trust → Access →

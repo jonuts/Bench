@@ -170,8 +170,17 @@ export default function (route) {
     return m;
   }
 
+  // A password opens every workspace the account is in, so you may only make
+  // a reset link for someone whose workspaces are all ones you're in too.
+  // Otherwise resetting their password would let you into their other spaces.
   route('POST', '/api/members/:id/reset', async (c) => {
     const m = await memberOfWs(c, id(c.params.id));
+    const outside = await first(c.env.DB,
+      `SELECT COUNT(*) AS n FROM workspace_members WHERE user_id = ?
+         AND workspace_id NOT IN (SELECT workspace_id FROM workspace_members WHERE user_id = ?)`, m.id, c.user.id);
+    if (outside.n) {
+      throw forbidden('They’re also in workspaces you’re not in, so you can’t reset their password. They can use “npm run reset-link” (see README).');
+    }
     return json(await makeLink(c, 'reset', m.id, 2));
   });
 
