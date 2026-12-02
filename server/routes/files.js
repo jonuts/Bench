@@ -10,6 +10,25 @@ const MAX_BYTES = 25 * 1024 * 1024;
 const PARENTS = { ticket: 'tickets', spec: 'specs', demo: 'demos' };
 const RISKY = /^(text\/html|application\/xhtml|image\/svg|text\/xml|application\/xml|application\/javascript|text\/javascript)/i;
 
+// Image markup comes from the browser and is drawn into other people's pages,
+// so keep only the shape fields we know, with numbers as numbers and colours as hex.
+const SHAPES = new Set(['pin', 'arrow', 'rect', 'hl', 'pen', 'text']);
+const NUMS = ['x', 'y', 'x1', 'y1', 'x2', 'y2', 'w', 'h', 'r', 'n', 'sw', 'size', 'u', 'ox', 'oy'];
+export function cleanAnnotations(list) {
+  const out = [];
+  for (const s of Array.isArray(list) ? list.slice(0, 500) : []) {
+    if (!s || typeof s !== 'object' || !SHAPES.has(s.t)) continue;
+    const o = { t: s.t };
+    for (const k of NUMS) if (s[k] !== undefined && Number.isFinite(Number(s[k]))) o[k] = Number(s[k]);
+    if (s.c !== undefined) o.c = /^#[0-9a-f]{3,8}$/i.test(String(s.c)) ? String(s.c) : '#e8590c';
+    if (s.note !== undefined) o.note = String(s.note).slice(0, 5000);
+    if (s.text !== undefined) o.text = String(s.text).slice(0, 2000);
+    if (Array.isArray(s.pts)) o.pts = s.pts.slice(0, 5000).filter((p) => Array.isArray(p) && p.length >= 2).map((p) => [Number(p[0]) || 0, Number(p[1]) || 0]);
+    out.push(o);
+  }
+  return out;
+}
+
 function needBucket(c) {
   if (!c.env.FILES) throw new HttpError(500, 'File storage isn’t connected. Add an R2 bucket binding called FILES (see README).');
   return c.env.FILES;
@@ -99,7 +118,7 @@ export default function (route) {
     const sets = [];
     const vals = [];
     if (b.annotations !== undefined) {
-      const a = Array.isArray(b.annotations) ? b.annotations : [];
+      const a = cleanAnnotations(b.annotations);
       const s = JSON.stringify(a);
       if (s.length > 500000) throw bad('Too much markup on one image');
       sets.push('annotations = ?');

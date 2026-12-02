@@ -40,6 +40,10 @@ export function parseAnnotations(a) {
 export const pinsOf = (file) => parseAnnotations(file?.annotations).filter((s) => s.t === 'pin').sort((a, b) => a.n - b.n);
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+// Markup is saved by other people, so never paste a stored value into SVG as-is:
+// colours must be hex, numbers must be numbers.
+const HEX = /^#[0-9a-f]{3,8}$/i;
+const safeShape = (s) => ({ ...s, c: HEX.test(String(s.c)) ? s.c : '#e8590c', n: Math.round(Number(s.n)) || 0, pts: Array.isArray(s.pts) ? s.pts.filter((p) => Array.isArray(p)) : [] });
 const n1 = (v) => Math.round(v * 10) / 10;
 const haloOf = (c) => (c.toLowerCase() === '#ffffff' ? '#14213a' : '#ffffff');
 
@@ -56,7 +60,8 @@ function arrowGeometry(s) {
 }
 
 // One shape → SVG markup (used for on-screen overlays).
-export function shapeSvg(s, i) {
+export function shapeSvg(raw, i) {
+  const s = safeShape(raw || {});
   const d = i === undefined ? '' : ` data-i="${i}"`;
   const halo = haloOf(s.c || '#e8590c');
   switch (s.t) {
