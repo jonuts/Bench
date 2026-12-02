@@ -20,7 +20,7 @@ const CORS = {
 const INSTRUCTIONS = `Bench is a small project tracker. People work in workspaces; each workspace numbers its tickets #1, #2, …
 - Ticket numbers only mean something inside a workspace. Tools take an optional "workspace" (name or id); without it they use the person's first workspace. Call list_workspaces when unsure.
 - Statuses: new (untriaged), todo, doing, review, done, wontdo. Kinds: feedback, bug, feature, task. Priorities: urgent, high, normal, low.
-- Starting work on a ticket: set status "doing" and assignee "me". Finishing: add_comment saying what changed (link commits or PRs), then set "review" or "done".
+- Starting work on a ticket: set status "doing" and assignee "me". Finishing: add_comment saying what changed (link commits or PRs), then set "review" or "done". In comments, call a pull request "PR 12" next to its link, never "#12": in Bench "#12" links to ticket 12.
 - Descriptions are Markdown. "- [ ] step" is a checklist, "#12" links ticket 12, "@name" mentions and notifies someone.
 - search_tickets uses Bench's search syntax, e.g. "status:open assignee:me", "kind:bug priority:high", "tag:checkout -status:done", "is:blocked", "parent:12", "due:2026-12", or plain words.
 - Tickets can be assigned to "Claude", a workspace member that stands for you. When asked to pick up Claude's tickets, use my_work with for "claude" (or search "assignee:claude status:open").
