@@ -2,6 +2,7 @@
 
 import { getSessionUser } from './auth.js';
 import { ensureSchema, useMemberships } from './db.js';
+import { reportError } from './errors.js';
 import account from './routes/account.js';
 import files from './routes/files.js';
 import integrations from './routes/integrations.js';
@@ -19,7 +20,7 @@ function route(method, pattern, handler, opts = {}) {
   const re = new RegExp(
     '^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '/?$',
   );
-  routes.push({ method, re, keys, handler, isPublic: !!opts.public, anyWs: !!opts.anyWs, hook: !!opts.hook, sessionOnly: !!opts.sessionOnly });
+  routes.push({ pattern, method, re, keys, handler, isPublic: !!opts.public, anyWs: !!opts.anyWs, hook: !!opts.hook, sessionOnly: !!opts.sessionOnly });
 }
 
 account(route);
@@ -75,6 +76,7 @@ export async function handle(request, env, ctx) {
       if (!m) continue;
       if (r.method !== request.method && !(request.method === 'HEAD' && r.method === 'GET')) { methodMismatch = true; continue; }
       found = r;
+      c.routePattern = r.pattern;
       r.keys.forEach((k, i) => { c.params[k] = decodeURIComponent(m[i + 1]); });
       break;
     }
@@ -107,8 +109,12 @@ export async function handle(request, env, ctx) {
     }
     return res;
   } catch (e) {
-    if (e instanceof HttpError) return json({ error: e.message, ...(e.extra || {}) }, e.status, e.headers || {});
+    if (e instanceof HttpError) {
+      if (e.status >= 500) reportError(env, ctx, { source: 'server', message: `${e.status} ${e.message}`, stack: e.stack, where: `${request.method} ${c.routePattern || url.pathname}` });
+      return json({ error: e.message, ...(e.extra || {}) }, e.status, e.headers || {});
+    }
     console.error(e);
+    reportError(env, ctx, { source: 'server', message: e && e.message ? e.message : String(e), stack: e && e.stack, where: `${request.method} ${c.routePattern || url.pathname}` });
     return json({ error: 'Something went wrong on the server: ' + (e && e.message ? e.message : String(e)) }, 500);
   }
 }

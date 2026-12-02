@@ -421,6 +421,26 @@ function LinkBox({ link, note }) {
   </div>`;
 }
 
+// For the person who runs this Bench (ADMIN_EMAILS): what has gone wrong lately, grouped.
+function ErrorsSection() {
+  const [rows, setRows] = useState(null);
+  const [open, setOpen] = useState(null);
+  const load = () => get('/errors').then((r) => setRows(r.errors), () => setRows([]));
+  useEffect(() => { load(); }, []);
+  const clear = async (id) => { await del('/errors/' + id).catch(() => {}); load(); };
+  return html`<${Section} id="errors" title="Errors" lead="Unexpected failures from the server, the Claude connector and people’s browsers, grouped by what went wrong. Only you can see this.">
+    ${rows === null ? html`<p class="muted small">Loading…</p>` : !rows.length ? html`<p class="muted small">Nothing has gone wrong lately.</p>` : html`<div class="list">
+      ${rows.map((e) => html`<div class="trow" key=${e.id} style="flex-wrap:wrap;gap:6px 12px">
+        <span class="muted small" style="min-width:3.5em">${e.count}×</span>
+        <span class="grow" dir="auto" style="min-width:12em"><strong>${e.message}</strong><br /><span class="muted small">${e.source}${e.path ? ' · ' + e.path : ''}${e.release ? ' · ' + e.release : ''} · last ${fullDate(e.last_at)}</span></span>
+        ${e.stack ? html`<button class="btn ghost small" onClick=${() => setOpen(open === e.id ? null : e.id)}>${open === e.id ? 'Hide' : 'Details'}</button>` : null}
+        <button class="btn ghost small" onClick=${() => clear(e.id)} title="Remove it; it comes back if it happens again">Clear</button>
+        ${open === e.id ? html`<pre style="flex-basis:100%;white-space:pre-wrap;font-size:12px;margin:0;overflow:auto">${e.stack}</pre>` : null}
+      </div>`)}
+    </div>`}
+  <//>`;
+}
+
 export function SettingsPage({ route }) {
   const st = useStore();
   const section = route?.query.get('s');
@@ -573,6 +593,8 @@ export function SettingsPage({ route }) {
     <${Section} title="Backup" lead=${`A JSON file with every ticket, comment, spec revision, demo and milestone in ${s.workspace_name}. Images stay in R2.`}>
       <p><a class="btn" href=${`/api/export?ws=${workspace()?.id}`} download><${Icon} name="download" size=${15} /> Download backup</a></p>
     <//>
+
+    ${st.session.is_admin && html`<${ErrorsSection} />`}
 
     <p class="page-foot"><button class="btn ghost" onClick=${async () => {
       await post('/logout');

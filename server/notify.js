@@ -4,6 +4,7 @@
 // Web push is sent without a payload, so nothing has to be encrypted: the
 // service worker wakes up, asks /api/inbox what's new and shows it.
 
+import { reportError } from './errors.js';
 import { all, b64url, first, now, run } from './util.js';
 import { targetUrl } from './hooks.js';
 
@@ -109,8 +110,8 @@ export async function sendEmail(c, to, subject, line, excerpt, url) {
       headers: { authorization: `Bearer ${c.env.RESEND_API_KEY}`, 'content-type': 'application/json' },
       body: JSON.stringify({ from: c.env.EMAIL_FROM, to: [to], subject, html, text: `${line}\n\n${excerpt ? excerpt + '\n\n' : ''}${url}` }),
     });
-    if (!res.ok) console.error('email failed', res.status, await res.text());
-  } catch (e) { console.error('email failed', e); }
+    if (!res.ok) { const why = await res.text(); console.error('email failed', res.status, why); reportError(c.env, c.ctx, { source: 'server', message: `Notification email failed (${res.status})`, where: 'email' }); }
+  } catch (e) { console.error('email failed', e); reportError(c.env, c.ctx, { source: 'server', message: 'Notification email failed: ' + (e?.message || e), where: 'email' }); }
 }
 
 // ---------- web push (VAPID, empty payload) ----------

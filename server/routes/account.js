@@ -5,6 +5,7 @@
 import {
   bumpThrottle, checkPassword, checkThrottle, clearThrottle, createSession, destroySession, hashPassword, verifyPassword,
 } from '../auth.js';
+import { isAdmin } from '../errors.js';
 import { AGENT_EMAIL, addAgent, createWorkspace, getMembers, logActivity, useMemberships, wsKey } from '../db.js';
 import { authMethods, checkCode, clearGoogleCookie, googleFinish, googleStart, safeNext, sendCode } from '../login.js';
 import {
@@ -37,6 +38,7 @@ export async function sessionPayload(c) {
     auth: authMethods(c.env, c.url),
     via_token: Boolean(c.viaToken),
     files_enabled: Boolean(c.env.FILES),
+    is_admin: isAdmin(c.env, c.user),
   };
 }
 
