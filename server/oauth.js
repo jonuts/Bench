@@ -11,6 +11,7 @@
 // document"); we fetch it to learn their name and redirect URLs.
 // Access tokens are ordinary Bench API tokens of kind 'oauth' that expire.
 
+import { reportError } from './errors.js';
 import { createSession, getSessionUser, verifyPassword, checkThrottle, bumpThrottle, clearThrottle, clientIp, hit } from './auth.js';
 import { ensureSchema } from './db.js';
 import { authMethods, checkCode, sendCode } from './login.js';
@@ -429,6 +430,7 @@ export async function handleOAuth(request, env, ctx) {
     return json({ error: 'not_found' }, 404, CORS);
   } catch (e) {
     console.error(e);
+    reportError(env, ctx, { source: 'server', message: e?.message || String(e), stack: e?.stack, where: `${request.method} ${url.pathname}` });
     return json({ error: 'server_error', error_description: e?.message || String(e) }, 500, CORS);
   }
 }

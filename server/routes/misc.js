@@ -1,13 +1,36 @@
 // Milestones, the activity feed, the unread "pulse", and the JSON backup.
 
+import { clientIp, hit } from '../auth.js';
 import { logActivity, own } from '../db.js';
-import { all, bad, dateOrNull, first, has, id, json, notFound, now, readJson, run, str } from '../util.js';
+import { isAdmin, recentErrors, reportError } from '../errors.js';
+import { HttpError, all, bad, dateOrNull, first, has, id, json, notFound, now, readJson, run, str } from '../util.js';
 
 async function getMilestone(c, mid) {
   return own(c, await first(c.env.DB, `SELECT * FROM milestones WHERE id = ?`, mid), 'That milestone');
 }
 
 export default function (route) {
+  // ---------- error tracking (see server/errors.js) ----------
+  // The browser reports crashes here, even when signed out. Quietly capped so it can't be used to flood us.
+  route('POST', '/api/errors', async (c) => {
+    if ((await hit(c.env.DB, 'browser-error:' + clientIp(c), 20, 600)).over) return new Response(null, { status: 204 });
+    const b = await readJson(c);
+    if (!b || typeof b.message !== 'string' || !b.message) return new Response(null, { status: 204 });
+    reportError(c.env, c.ctx, { source: 'browser', message: b.message, stack: typeof b.stack === 'string' ? b.stack : '', where: typeof b.route === 'string' ? b.route : '' });
+    return new Response(null, { status: 204 });
+  }, { public: true });
+
+  route('GET', '/api/errors', async (c) => {
+    if (!isAdmin(c.env, c.user)) throw new HttpError(403, 'Only the Bench administrator can see this');
+    return json({ errors: await recentErrors(c.env.DB) });
+  }, { anyWs: true, sessionOnly: true });
+
+  route('DELETE', '/api/errors/:id', async (c) => {
+    if (!isAdmin(c.env, c.user)) throw new HttpError(403, 'Only the Bench administrator can do that');
+    await run(c.env.DB, `DELETE FROM error_log WHERE id = ?`, id(c.params.id));
+    return json({ ok: true });
+  }, { anyWs: true, sessionOnly: true });
+
   route('GET', '/api/milestones', async (c) => json({
     milestones: await all(c.env.DB,
       `SELECT m.*,

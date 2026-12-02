@@ -7,6 +7,7 @@
 
 import { handle } from './app.js';
 import { ensureSchema } from './db.js';
+import { reportError } from './errors.js';
 import { specHasLine } from './util.js';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -260,7 +261,8 @@ function makeApi(request, env, ctx, token) {
     if (!hit) throw new ToolError(`No workspace called “${name}”. Workspaces: ${s.workspaces.map((w) => w.name).join(', ')}`);
     return hit.id;
   };
-  return { call, session, resolveWs };
+  const report = (e, tool) => reportError(env, ctx, { source: 'mcp', message: e?.message || String(e), stack: e?.stack, where: 'mcp ' + tool });
+  return { call, session, resolveWs, report };
 }
 
 const day = (iso) => (iso ? iso.slice(0, 10) : '');
@@ -651,6 +653,7 @@ async function dispatch(msg, api) {
       } catch (e) {
         if (e instanceof ToolError) return rpcResult(id, { content: [{ type: 'text', text: e.message }], isError: true });
         console.error('mcp tool', params.name, e);
+        api.report?.(e, params.name);
         return rpcResult(id, { content: [{ type: 'text', text: 'Bench hit an error: ' + (e?.message || e) }], isError: true });
       }
     }
