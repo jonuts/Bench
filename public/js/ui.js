@@ -448,8 +448,27 @@ export function Thread({ items, files = [], onChanged, onOpenFile, opener }) {
   </div>`;
 }
 
-export function Composer({ parentType, parentId, status, onPosted, placeholder = 'Write a comment. @name to mention, paste or drop files to attach them.' }) {
-  const [body, setBody] = useState('');
+// Half-written comments are kept in this browser, per ticket/spec/demo, so a stray click, a reload or a
+// dropped connection doesn't cost what you typed. They're dropped once posted, and on sign-out.
+const DRAFT = 'bench:draft:';
+const draftKey = (type, id) => `${DRAFT}${getState().session?.workspace?.id ?? 0}:${type}:${id}`;
+export function clearDrafts() {
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith(DRAFT)) localStorage.removeItem(k); } catch { /* storage unavailable */ }
+}
+
+// Keyed by what it's attached to, so moving between tickets never carries one draft into another.
+export function Composer(props) {
+  return html`<${ComposerBox} key=${props.parentType + ':' + props.parentId} ...${props} />`;
+}
+
+function ComposerBox({ parentType, parentId, status, onPosted, placeholder = 'Write a comment. @name to mention, paste or drop files to attach them.' }) {
+  const key = useRef(draftKey(parentType, parentId)).current;
+  const [body, setBodyState] = useState(() => { try { return localStorage.getItem(key) || ''; } catch { return ''; } });
+  // Saved as you type (not in an effect, which can lose the race with leaving the page).
+  const setBody = (v) => {
+    setBodyState(v);
+    try { if (v) localStorage.setItem(key, v); else localStorage.removeItem(key); } catch { /* storage unavailable */ }
+  };
   const [files, setFiles] = useState([]);
   const [uploading, setUploading] = useState(0);
   const [newStatus, setNewStatus] = useState('');

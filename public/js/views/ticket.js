@@ -71,8 +71,8 @@ function Description({ value, onSave }) {
     return () => removeEventListener('bench:edit-description', f);
   }, [value]);
   const save = async () => {
-    await onSave(v);
-    setEditing(false);
+    // Stay open on a failed save, so what was typed isn't lost.
+    if ((await onSave(v)) !== false) setEditing(false);
   };
   if (!editing) {
     return html`<section class="desc">
@@ -381,8 +381,10 @@ export function TicketPage({ id }) {
       if (r.next) toast(`Repeats: the next one is #${r.next.number}${fields.status ? '' : ''}`);
       reload();
       refreshViews();
+      return true;
     } catch (e) {
       toast(e.message, 'error');
+      return false;
     }
   };
   keysRef.current = { ticket: t, update };

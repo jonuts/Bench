@@ -5,7 +5,7 @@ import { html, useEffect, useState } from 'preact';
 import { del, get, patch, post } from '../api.js';
 import { KINDS, PRIORITIES, fullDate, plural } from '../format.js';
 import { members, refreshLists, refreshTemplates, setState, settings, useStore, workspace } from '../store.js';
-import { Avatar, Icon, copyText, toast } from '../ui.js';
+import { Avatar, Icon, clearDrafts, copyText, toast } from '../ui.js';
 
 function Section({ id, title, lead, children }) {
   return html`<section class="settings-section" id=${id ? 'set-' + id : undefined}><h2>${title}</h2>${lead && html`<p class="muted small">${lead}</p>`}${children}</section>`;
@@ -576,6 +576,7 @@ export function SettingsPage({ route }) {
 
     <p class="page-foot"><button class="btn ghost" onClick=${async () => {
       await post('/logout');
+      clearDrafts();
       // Don't leave cached pages behind on a shared computer.
       try { for (const k of await caches.keys()) await caches.delete(k); } catch { /* no cache API */ }
       setState({ session: null });
