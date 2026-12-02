@@ -5,7 +5,7 @@
 import {
   bumpThrottle, checkPassword, checkThrottle, clearThrottle, createSession, destroySession, hashPassword, verifyPassword,
 } from '../auth.js';
-import { createWorkspace, getMembers, logActivity, useMemberships, wsKey } from '../db.js';
+import { AGENT_EMAIL, addAgent, createWorkspace, getMembers, logActivity, useMemberships, wsKey } from '../db.js';
 import { authMethods, checkCode, clearGoogleCookie, googleFinish, googleStart, safeNext, sendCode } from '../login.js';
 import {
   HttpError, all, bad, first, forbidden, id, json, notFound, now, randomToken, readJson, run, sha256hex, str,
@@ -43,7 +43,7 @@ export async function sessionPayload(c) {
 // The first account: owner of a new workspace.
 async function createOwner(c, { name, email, workspace_name, site_url }, passHash = '') {
   const db = c.env.DB;
-  const n = await first(db, `SELECT COUNT(*) AS n FROM users`);
+  const n = await first(db, `SELECT COUNT(*) AS n FROM users WHERE kind = 'person'`);
   if (n.n > 0) throw forbidden('This Bench is already set up. Sign in instead.');
   if (!name) throw bad('Enter your name');
   const row = await first(db,
@@ -56,12 +56,13 @@ async function createOwner(c, { name, email, workspace_name, site_url }, passHas
 // Someone accepting an invite: an existing account joins, a new one is made.
 async function acceptInvite(c, inv, { email, name }, passHash = '') {
   const db = c.env.DB;
+  if (email === AGENT_EMAIL) throw bad('That email can’t be used');
   let user = await first(db, `SELECT * FROM users WHERE email = ?`, email);
   if (user) {
     await run(db, `UPDATE users SET disabled = 0 WHERE id = ?`, user.id);
   } else {
     if (!name) throw bad('Enter your name');
-    const count = await first(db, `SELECT COUNT(*) AS n FROM users`);
+    const count = await first(db, `SELECT COUNT(*) AS n FROM users WHERE kind = 'person'`);
     user = await first(db,
       `INSERT INTO users (name, email, pass_hash, role, color, created_at) VALUES (?, ?, ?, 'member', ?, ?) RETURNING *`,
       name, email, passHash, count.n % 6, now());
@@ -81,12 +82,13 @@ async function acceptInvite(c, inv, { email, name }, passHash = '') {
 // already has an account, it just gets the new workspace.
 async function signUp(c, { name, email, workspace_name, site_url }) {
   const db = c.env.DB;
+  if (email === AGENT_EMAIL) throw bad('That email can’t be used');
   if (!authMethods(c.env, c.url).signup) throw forbidden('Sign-ups are closed. Ask someone for an invite link.');
   let user = await first(db, `SELECT * FROM users WHERE email = ?`, email);
   if (user && user.disabled) await run(db, `UPDATE users SET disabled = 0 WHERE id = ?`, user.id);
   if (!user) {
     if (!name) throw bad('Enter your name');
-    const count = await first(db, `SELECT COUNT(*) AS n FROM users`);
+    const count = await first(db, `SELECT COUNT(*) AS n FROM users WHERE kind = 'person'`);
     user = await first(db,
       `INSERT INTO users (name, email, pass_hash, role, color, created_at) VALUES (?, ?, '', ?, ?, ?) RETURNING *`,
       name, email, count.n ? 'member' : 'owner', count.n % 6, now());
@@ -113,7 +115,7 @@ async function signedIn(c, userId, preferWs) {
 export default function (route) {
   route('GET', '/api/session', async (c) => {
     if (!c.user) {
-      const n = await first(c.env.DB, `SELECT COUNT(*) AS n FROM users`);
+      const n = await first(c.env.DB, `SELECT COUNT(*) AS n FROM users WHERE kind = 'person'`);
       return json({ user: null, needs_setup: n.n === 0, auth: authMethods(c.env, c.url) });
     }
     return json(await sessionPayload(c));
@@ -122,7 +124,7 @@ export default function (route) {
   // First run: the very first person to open the app creates the owner account.
   route('POST', '/api/setup', async (c) => {
     const db = c.env.DB;
-    const n = await first(db, `SELECT COUNT(*) AS n FROM users`);
+    const n = await first(db, `SELECT COUNT(*) AS n FROM users WHERE kind = 'person'`);
     if (n.n > 0) throw forbidden('This workspace is already set up. Sign in instead.');
     const b = await readJson(c);
     const name = str(b.name, 80);
@@ -143,7 +145,7 @@ export default function (route) {
   }, { public: true });
 
   route('POST', '/api/setup/code', async (c) => {
-    const n = await first(c.env.DB, `SELECT COUNT(*) AS n FROM users`);
+    const n = await first(c.env.DB, `SELECT COUNT(*) AS n FROM users WHERE kind = 'person'`);
     if (n.n > 0) throw forbidden('This Bench is already set up. Sign in instead.');
     return json(await sendCode(c, (await readJson(c)).email, 'setup'));
   }, { public: true });
@@ -169,7 +171,7 @@ export default function (route) {
   route('POST', '/api/login/verify', async (c) => {
     const b = await readJson(c);
     const email = await checkCode(c, b.email, b.code, 'login');
-    const u = await first(c.env.DB, `SELECT id FROM users WHERE email = ? AND disabled = 0`, email);
+    const u = await first(c.env.DB, `SELECT id FROM users WHERE email = ? AND disabled = 0 AND kind = 'person'`, email);
     if (!u) throw bad('There’s no Bench account for that email. Ask for an invite link.');
     return signedIn(c, u.id, c.request.headers.get('x-bench-workspace'));
   }, { public: true });
@@ -213,7 +215,7 @@ export default function (route) {
         await useMemberships(c, wsId);
         await logActivity(c, { verb: 'joined', type: 'member', targetId: userId, title: c.user.name });
       } else {
-        const u = await first(db, `SELECT id FROM users WHERE email = ? AND disabled = 0`, g.email);
+        const u = await first(db, `SELECT id FROM users WHERE email = ? AND disabled = 0 AND kind = 'person'`, g.email);
         if (!u) throw bad(`There’s no Bench account for ${g.email}. Ask for an invite link, or sign in with the email you were invited with.`);
         userId = u.id;
       }
@@ -241,7 +243,7 @@ export default function (route) {
     await checkThrottle(db, key);
     const b = await readJson(c);
     const email = str(b.email, 200).toLowerCase();
-    const u = await first(db, `SELECT * FROM users WHERE email = ? AND disabled = 0`, email);
+    const u = await first(db, `SELECT * FROM users WHERE email = ? AND disabled = 0 AND kind = 'person'`, email);
     const ok = u && (await verifyPassword(String(b.password ?? ''), u.pass_hash));
     if (!ok) {
       await bumpThrottle(db, key);
@@ -330,7 +332,7 @@ export default function (route) {
 
   async function memberOfWs(c, userId) {
     const m = await first(c.env.DB,
-      `SELECT u.id FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? AND m.user_id = ? AND u.disabled = 0`,
+      `SELECT u.id, u.kind FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? AND m.user_id = ? AND u.disabled = 0`,
       c.ws.id, userId);
     if (!m) throw notFound('No such member in this workspace');
     return m;
@@ -342,6 +344,7 @@ export default function (route) {
   route('POST', '/api/members/:id/reset', async (c) => {
     noPasswords(c);
     const m = await memberOfWs(c, id(c.params.id));
+    if (m.kind === 'agent') throw bad('Claude doesn’t sign in, so it has no password');
     const outside = await first(c.env.DB,
       `SELECT COUNT(*) AS n FROM workspace_members WHERE user_id = ?
          AND workspace_id NOT IN (SELECT workspace_id FROM workspace_members WHERE user_id = ?)`, m.id, c.user.id);
@@ -358,15 +361,22 @@ export default function (route) {
     if (c.ws.role !== 'owner') throw forbidden('Only the workspace owner can remove people');
     const target = id(c.params.id);
     if (target === c.user.id) throw bad('You can’t remove yourself');
-    await memberOfWs(c, target);
+    const who = await memberOfWs(c, target);
     await run(db, `DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?`, c.ws.id, target);
     const left = await first(db, `SELECT COUNT(*) AS n FROM workspace_members WHERE user_id = ?`, target);
-    if (!left.n) {
+    if (!left.n && who.kind !== 'agent') {
       await db.batch([
         db.prepare(`UPDATE users SET disabled = 1 WHERE id = ?`).bind(target),
         db.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(target),
       ]);
     }
+    return json(await sessionPayload(c));
+  });
+
+  // Put Claude (back) in this workspace, so tickets can be assigned to it.
+  route('POST', '/api/members/claude', async (c) => {
+    if (c.ws.role !== 'owner') throw forbidden('Only the workspace owner can add Claude');
+    await addAgent(c.env.DB, c.ws.id);
     return json(await sessionPayload(c));
   });
 

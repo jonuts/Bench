@@ -130,8 +130,26 @@ ok(/^# Spec/.test(r.text) && /Signed off/.test(r.text), 'get_spec by title');
 r = await call('list_milestones');
 ok(!r.err, 'list_milestones: ' + r.text.split('\n')[0]);
 r = await call('recent_activity', { limit: 5 });
-ok(/Jonah Test \(you\) commented on ticket #\d+ Made by Claude/.test(r.text), 'recent_activity shows the comment by the user');
+ok(/Jonah Test \(you\) via Claude commented on ticket #\d+ Made by Claude/.test(r.text), 'recent_activity shows the comment by the user, via Claude');
 console.log(r.text);
+
+// Claude as an assignee (#4): a member you hand tickets to, picked up through my_work.
+r = await call('list_workspaces');
+ok(/Claude \(agent/.test(r.text), 'Claude is listed as an agent member');
+r = await call('create_ticket', { title: 'Handed to Claude', kind: 'task', assignee: 'Claude' });
+const handed = Number(r.text.match(/#(\d+)/)[1]);
+ok(!r.err && handed, 'ticket created and assigned to Claude: ' + r.text);
+r = await call('my_work', { for: 'claude' });
+ok(new RegExp(`assigned to Claude:[\\s\\S]*#${handed} `).test(r.text), 'my_work for claude lists it');
+r = await call('my_work');
+ok(!new RegExp(`#${handed} `).test(r.text), 'my_work for me does not');
+r = await call('search_tickets', { query: 'assignee:claude status:open' });
+ok(new RegExp(`#${handed} `).test(r.text), 'search assignee:claude finds it');
+r = await call('add_comment', { number: handed, text: 'Done: see PR', status: 'review' });
+r = await call('update_ticket', { number: handed, assignee: 'me' });
+r = await call('get_ticket', { number: handed });
+ok(/\*\*Jonah Test \(you\) via Claude\*\*/.test(r.text), 'discussion shows "via Claude": ' + (r.text.match(/\*\*Jonah[^*]*\*\*/) || [''])[0]);
+ok(/Bench is a small project tracker[\s\S]*Never set "done" yourself on a Claude ticket/.test(client.getInstructions()), 'hand-back rule in instructions');
 await client.close();
 
 // refresh + revoke
@@ -163,5 +181,10 @@ const grants = await (await fetch(BASE + '/api/connections', { headers: { cookie
 ok(Array.isArray(grants.connections), 'connections listed: ' + JSON.stringify(grants.connections?.map((g) => g.client_name)));
 const tl = await (await fetch(BASE + '/api/tokens', { headers: { cookie: sc } })).json();
 ok(tl.tokens.every((t) => t.name !== 'Claude' ), 'oauth tokens hidden from personal token list');
+// Claude can't be signed in as.
+const agentCode = await (await jpost('/login/code', { email: 'claude@agent.invalid' })).json();
+ok(agentCode.sent && !agentCode.dev_code, 'no login code for the Claude user');
+const sess = await (await fetch(BASE + '/api/session', { headers: { cookie: sc } })).json();
+ok(sess.members.filter((m) => m.kind === 'agent').length === 1, 'session lists one agent member');
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

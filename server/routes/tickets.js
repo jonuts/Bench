@@ -152,10 +152,10 @@ async function spawnNext(c, t) {
     c.ws.id, await nextNumber(c), t.title, untick(t.body), t.kind, status, t.priority, t.assignee_id, milestone, t.spec_id,
     t.tags, due, t.page_url, await topPosition(c, status), t.parent_id, t.repeat, c.user?.id ?? null, c.user?.id ?? null, ts, ts);
   await run(db, `UPDATE tickets SET repeat = '' WHERE id = ?`, t.id);
-  await run(db, `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at) VALUES ('ticket', ?, ?, '', ?, ?)`,
-    t.id, c.user?.id ?? null, JSON.stringify([{ field: 'repeat_next', to: row.number }]), ts);
-  await run(db, `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at) VALUES ('ticket', ?, ?, '', ?, ?)`,
-    row.id, c.user?.id ?? null, JSON.stringify([{ field: 'repeat_prev', to: t.number }]), ts);
+  await run(db, `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at, via) VALUES ('ticket', ?, ?, '', ?, ?, ?)`,
+    t.id, c.user?.id ?? null, JSON.stringify([{ field: 'repeat_next', to: row.number }]), ts, c.via || null);
+  await run(db, `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at, via) VALUES ('ticket', ?, ?, '', ?, ?, ?)`,
+    row.id, c.user?.id ?? null, JSON.stringify([{ field: 'repeat_prev', to: t.number }]), ts, c.via || null);
   await logActivity(c, { verb: 'created', type: 'ticket', targetId: row.id, title: t.title, data: { kind: t.kind, number: row.number, repeat: t.repeat } });
   return row;
 }
@@ -183,19 +183,19 @@ export async function recordChanges(c, ticket, changes) {
   const db = c.env.DB;
   const t = now();
   const last = await first(db,
-    `SELECT id, user_id, body, changes, created_at FROM comments WHERE parent_type = 'ticket' AND parent_id = ? ORDER BY id DESC LIMIT 1`,
+    `SELECT id, user_id, via, body, changes, created_at FROM comments WHERE parent_type = 'ticket' AND parent_id = ? ORDER BY id DESC LIMIT 1`,
     ticket.id);
   let merged = changes;
   // Links, moves and the like each get their own line; field edits fold together.
   const own = (list) => list.some((ch) => ['link', 'unlink', 'moved', 'repeat_next', 'repeat_prev', 'github'].includes(ch.field));
-  if (last && last.user_id === c.user.id && !last.body && last.changes && !own(changes) && !own(JSON.parse(last.changes))
+  if (last && last.user_id === c.user.id && (last.via || null) === (c.via || null) && !last.body && last.changes && !own(changes) && !own(JSON.parse(last.changes))
       && Date.now() - Date.parse(last.created_at) < 5 * 60000) {
     merged = mergeChanges(JSON.parse(last.changes), changes);
     if (merged.length) await run(db, `UPDATE comments SET changes = ?, created_at = ? WHERE id = ?`, JSON.stringify(merged), t, last.id);
     else await run(db, `DELETE FROM comments WHERE id = ?`, last.id);
   } else {
-    await run(db, `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at) VALUES ('ticket', ?, ?, '', ?, ?)`,
-      ticket.id, c.user.id, JSON.stringify(changes), t);
+    await run(db, `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at, via) VALUES ('ticket', ?, ?, '', ?, ?, ?)`,
+      ticket.id, c.user.id, JSON.stringify(changes), t, c.via || null);
   }
   if (merged.length) {
     await logActivity(c, { verb: 'updated', type: 'ticket', targetId: ticket.id, title: ticket.title, data: { changes: merged }, replaceWithinMin: 5 });
@@ -394,8 +394,8 @@ export default function (route) {
     if (fileIds.length) changes.push({ field: 'files', to: fileIds.length });
     const t = now();
     const row = await first(db,
-      `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
-      type, parent.id, c.user.id, body, changes.length ? JSON.stringify(changes) : null, t);
+      `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at, via) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      type, parent.id, c.user.id, body, changes.length ? JSON.stringify(changes) : null, t, c.via || null);
     if (fileIds.length) {
       await run(db,
         `UPDATE files SET parent_type = ?, parent_id = ?, comment_id = ? WHERE workspace_id = ? AND id IN (${fileIds.map(() => '?').join(',')})`,

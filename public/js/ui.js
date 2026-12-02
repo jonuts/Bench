@@ -9,7 +9,7 @@ import {
 import { ICONS } from './icons.js';
 import { renderMarkdown } from './markdown.js';
 import { MarkupEditor, Overlay, pinsOf } from './markup.js';
-import { activeMembers, firstName, getState, me, member } from './store.js';
+import { activeMembers, firstName, getState, me, member, people } from './store.js';
 
 export function Icon({ name, size = 16, class: cls = '', title }) {
   return html`<svg class=${'icon ' + cls} width=${size} height=${size} viewBox="0 0 24 24" fill="none"
@@ -31,11 +31,16 @@ export function Avatar({ id, size = 22, showEmpty = true }) {
   if (!m) {
     return showEmpty ? html`<span class="avatar none" style=${{ '--s': size + 'px' }} title="Nobody"></span>` : null;
   }
+  if (m.kind === 'agent') {
+    return html`<span class="avatar agent" style=${{ '--s': size + 'px' }} title=${m.name}><${Icon} name="sparkles" size=${Math.round(size * 0.6)} /></span>`;
+  }
   return html`<span class=${'avatar c' + (m.color % 6)} style=${{ '--s': size + 'px' }} title=${m.name}>${initials(m.name)}</span>`;
 }
 
 // Entries with no person behind them come from the GitHub integration.
 export const nameOf = (id) => (id === null || id === undefined ? 'GitHub' : me() && id === me().id ? 'You' : firstName(id));
+// "You (via Claude)" for work done through a connected app.
+export const byline = (id, via) => (via ? `${nameOf(id)} (via ${via})` : nameOf(id));
 
 // Status glyph: a little dial that fills as work moves along.
 export function Dial({ status, size = 16 }) {
@@ -396,7 +401,7 @@ function CommentItem({ c, files, onChanged, onOpenFile }) {
     <${Avatar} id=${c.user_id} size=${28} />
     <div class="comment-main">
       <header class="comment-head">
-        <strong>${nameOf(c.user_id)}</strong>
+        <strong>${byline(c.user_id, c.via)}</strong>
         <${Time} iso=${c.created_at} />
         ${c.edited_at && html`<span class="muted small" title=${fullDate(c.edited_at)}>edited</span>`}
         ${mine && !editing && html`<span class="comment-tools">
@@ -437,7 +442,7 @@ export function Thread({ items, files = [], onChanged, onOpenFile, opener }) {
       ? html`<${CommentItem} key=${c.id} c=${c} files=${byComment[c.id] || []} onChanged=${onChanged} onOpenFile=${onOpenFile} />`
       : html`<div class="event" key=${c.id} id=${'c' + c.id}>
           <span class="event-dot"><${Icon} name=${eventIcon(parseChanges(c.changes))} size=${11} /></span>
-          <span><strong>${nameOf(c.user_id)}</strong> <${Changes} changes=${parseChanges(c.changes)} /> <${Time} iso=${c.created_at} /></span>
+          <span><strong>${byline(c.user_id, c.via)}</strong> <${Changes} changes=${parseChanges(c.changes)} /> <${Time} iso=${c.created_at} /></span>
         </div>`))}
   </div>`;
 }
@@ -520,7 +525,7 @@ export function MentionArea({ value, onValue, onKeyDown, class: cls = '', inputR
     const m = el.value.slice(0, pos).match(/(^|[^\p{L}\p{N}_.@])@([\p{L}\p{N}_.-]{0,30})$/u);
     if (!m) { setSug(null); return; }
     const q = m[2].toLowerCase();
-    const items = activeMembers().filter((u) => u.id !== me()?.id
+    const items = people().filter((u) => u.id !== me()?.id
       && (u.name.toLowerCase().split(/\s+/).some((p) => p.startsWith(q)) || u.email.toLowerCase().startsWith(q))).slice(0, 6);
     setSug(items.length ? { start: pos - m[2].length - 1, end: pos, items, index: 0 } : null);
   };

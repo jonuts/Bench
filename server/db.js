@@ -203,7 +203,22 @@ const V7 = [
   `CREATE UNIQUE INDEX IF NOT EXISTS workspaces_widget_key ON workspaces(widget_key)`,
 ];
 
-const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7];
+// V8: Claude as a workspace member (an "agent" user that tickets can be
+// assigned to), and "via" on activity and comments so work done through the
+// Claude connector shows as "Jonah (via Claude)".
+export const AGENT_EMAIL = 'claude@agent.invalid';
+const V8 = [
+  `ALTER TABLE users ADD COLUMN kind TEXT NOT NULL DEFAULT 'person'`,
+  `ALTER TABLE activity ADD COLUMN via TEXT`,
+  `ALTER TABLE comments ADD COLUMN via TEXT`,
+  `INSERT INTO users (name, email, pass_hash, role, color, kind, created_at)
+     SELECT 'Claude', '${AGENT_EMAIL}', '', 'member', 1, 'agent', datetime('now')
+     WHERE EXISTS (SELECT 1 FROM users) AND NOT EXISTS (SELECT 1 FROM users WHERE email = '${AGENT_EMAIL}')`,
+  `INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role, last_read_activity, created_at)
+     SELECT w.id, u.id, 'member', 0, datetime('now') FROM workspaces w JOIN users u ON u.email = '${AGENT_EMAIL}'`,
+];
+
+const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8];
 
 let ready = false;
 
@@ -228,7 +243,7 @@ export async function ensureSchema(db) {
 
 export async function getMembers(db, wsId) {
   return all(db,
-    `SELECT u.id, u.name, u.email, m.role, u.color, u.disabled, u.created_at
+    `SELECT u.id, u.name, u.email, m.role, u.color, u.disabled, u.kind, u.created_at
        FROM workspace_members m JOIN users u ON u.id = m.user_id
       WHERE m.workspace_id = ? ORDER BY u.id`, wsId);
 }
@@ -262,11 +277,28 @@ export async function createWorkspace(db, userId, name, siteUrl) {
   const last = await first(db, `SELECT COALESCE(MAX(id), 0) AS m FROM activity`);
   await run(db, `INSERT INTO workspace_members (workspace_id, user_id, role, last_read_activity, created_at) VALUES (?, ?, 'owner', ?, ?)`,
     row.id, userId, last.m, t);
+  await addAgent(db, row.id);
   await seedViews(db, row.id, userId);
   await db.batch(DEFAULT_TEMPLATES.map((tp, i) =>
     stmt(db, `INSERT INTO templates (workspace_id, name, kind, title, body, tags, priority, position, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       row.id, tp.name, tp.kind, tp.title, tp.body, tp.tags, tp.priority, i, userId, t)));
   return row.id;
+}
+
+// The Claude user: one per Bench, a member of every workspace unless an owner
+// removes it. It can't sign in (no password, an email that can't get mail).
+export async function agentId(db) {
+  const r = await first(db, `SELECT id FROM users WHERE email = ? AND kind = 'agent'`, AGENT_EMAIL);
+  return r ? r.id : null;
+}
+
+export async function addAgent(db, wsId) {
+  await run(db, `INSERT OR IGNORE INTO users (name, email, pass_hash, role, color, kind, created_at) VALUES ('Claude', ?, '', 'member', 1, 'agent', ?)`,
+    AGENT_EMAIL, now());
+  const id = await agentId(db);
+  await run(db, `INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role, last_read_activity, created_at) VALUES (?, ?, 'member', 0, ?)`,
+    wsId, id, now());
+  return id;
 }
 
 // Short key used in GitHub commit messages ("LTL-12"). Derived from the name
@@ -301,11 +333,12 @@ export async function seedViews(db, wsId, userId) {
 export async function logActivity(c, { verb, type, targetId, title, data, replaceWithinMin }) {
   const db = c.env.DB;
   const uid = c.user ? c.user.id : null;
+  const via = c.via || null;
   if (replaceWithinMin) {
     const last = await first(
       db,
-      `SELECT id, created_at FROM activity WHERE workspace_id = ? AND user_id IS ? AND verb = ? AND target_type = ? AND target_id IS ? ORDER BY id DESC LIMIT 1`,
-      c.ws.id, uid, verb, type, targetId,
+      `SELECT id, created_at FROM activity WHERE workspace_id = ? AND user_id IS ? AND via IS ? AND verb = ? AND target_type = ? AND target_id IS ? ORDER BY id DESC LIMIT 1`,
+      c.ws.id, uid, via, verb, type, targetId,
     );
     if (last && Date.now() - Date.parse(last.created_at) < replaceWithinMin * 60000) {
       await run(db, `DELETE FROM activity WHERE id = ?`, last.id);
@@ -314,8 +347,8 @@ export async function logActivity(c, { verb, type, targetId, title, data, replac
   const at = now();
   await run(
     db,
-    `INSERT INTO activity (workspace_id, user_id, verb, target_type, target_id, title, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    c.ws.id, uid, verb, type, targetId, title ?? null, data ? JSON.stringify(data) : null, at,
+    `INSERT INTO activity (workspace_id, user_id, verb, target_type, target_id, title, data, created_at, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    c.ws.id, uid, verb, type, targetId, title ?? null, data ? JSON.stringify(data) : null, at, via,
   );
   const job = deliverWebhooks(c, { verb, type, targetId, title, data, at }).catch((e) => console.error('webhook', e));
   if (c.ctx?.waitUntil) c.ctx.waitUntil(job);

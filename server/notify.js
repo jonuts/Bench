@@ -34,7 +34,7 @@ export function findMentions(text, members) {
 
 export async function wsMembers(db, wsId) {
   return all(db, `SELECT u.id, u.name, u.email, u.notify FROM workspace_members m JOIN users u ON u.id = m.user_id
-    WHERE m.workspace_id = ? AND u.disabled = 0`, wsId);
+    WHERE m.workspace_id = ? AND u.disabled = 0 AND u.kind = 'person'`, wsId);
 }
 
 // Create inbox items. `items` is a list of { userId, kind }; one per person

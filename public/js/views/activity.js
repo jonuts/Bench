@@ -24,7 +24,7 @@ function target(a) {
 
 // Who did it: a person, a website visitor (feedback button), or GitHub.
 function actorOf(a) {
-  if (a.user_id) return nameOf(a.user_id);
+  if (a.user_id) return a.via ? `${nameOf(a.user_id)} (via ${a.via})` : nameOf(a.user_id);
   try { const d = a.data ? JSON.parse(a.data) : {}; if (d.via === 'feedback') return d.reporter || 'A visitor'; } catch { /* ignore */ }
   return nameOf(null);
 }
