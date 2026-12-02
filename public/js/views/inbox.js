@@ -13,6 +13,7 @@ const KIND = {
   comment: { icon: 'message-square', text: 'commented on' },
   status: { icon: 'check', text: 'closed' },
   test: { icon: 'bell', text: '' },
+  feedback: { icon: 'message-square', text: 'sent feedback:' },
 };
 
 function hrefFor(n) {
@@ -93,7 +94,7 @@ export function InboxPage() {
       <ol class="feed inbox">
         ${g.items.map((n) => {
           const k = KIND[n.kind] || KIND.comment;
-          const actor = n.actor_id ? (n.actor_name || 'Someone').split(/\s+/)[0] : n.kind === 'test' ? 'Bench' : 'GitHub';
+          const actor = n.actor_id ? (n.actor_name || 'Someone').split(/\s+/)[0] : n.kind === 'test' ? 'Bench' : n.kind === 'feedback' ? 'A visitor' : 'GitHub';
           return html`<li key=${n.id} class=${'feed-item inbox-item' + (n.read_at ? '' : ' fresh')} onClick=${() => open(n)}>
             ${n.actor_id ? html`<${Avatar} id=${n.actor_id} size=${26} />` : html`<span class="avatar none" style=${{ '--s': '26px' }}></span>`}
             <div class="feed-body">

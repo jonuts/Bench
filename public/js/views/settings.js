@@ -220,6 +220,46 @@ function Tokens() {
   </div>`;
 }
 
+// ---------- feedback button ----------
+
+function FeedbackButton() {
+  const [w, setW] = useState(null);
+  const [origins, setOrigins] = useState('');
+  const load = (r) => { setW(r); setOrigins(r.settings.origins.join('\n')); };
+  useEffect(() => { get('/widget').then(load, () => {}); }, [workspace()?.id]);
+  if (!w) return null;
+  const save = async (body, msg) => {
+    try { load(await patch('/widget', body)); if (msg) toast(msg); } catch (e) { toast(e.message, 'error'); }
+  };
+  const on = w.settings.enabled && w.key;
+  const snippet = w.key ? `<script src="${location.origin}/widget.js" data-bench="${w.key}" async></script>` : '';
+  return html`<div class="form">
+    <label class="check-row"><input type="checkbox" checked=${on} onChange=${(e) => save({ enabled: e.target.checked }, e.target.checked ? 'Feedback button is on' : 'Feedback button is off')} />
+      <span><strong>Show a feedback button on your site</strong><br /><span class="muted small">Visitors (or you, your partner, a client) click it, mark up a screenshot and send a note. It arrives here as a Feedback ticket with the page, browser and any page errors.</span></span></label>
+    ${on && html`
+      <div class="claude-url"><span class="field-label">Add this to your site, just before <code>${'</body>'}</code></span>
+        <div class="link-box"><input readonly value=${snippet} onFocus=${(e) => e.target.select()} />
+          <button class="btn small" onClick=${() => copyText(snippet, 'Snippet copied')}><${Icon} name="copy" size=${14} /> Copy</button>
+          <a class="btn small" href=${`/feedback-test.html?key=${w.key}`} target="_blank" rel="noopener"><${Icon} name="external-link" size=${14} /> Try it</a></div></div>
+      <div class="field-grid">
+        <label class="field"><span class="field-label">Button text</span>
+          <input value=${w.settings.label} maxLength="30" onChange=${(e) => save({ label: e.target.value }, 'Saved')} /></label>
+        <label class="field"><span class="field-label">Corner</span>
+          <select value=${w.settings.position} onChange=${(e) => save({ position: e.target.value }, 'Saved')}>
+            <option value="right">Bottom right</option><option value="left">Bottom left</option></select></label>
+        <label class="field"><span class="field-label">Colour</span>
+          <input type="color" value=${w.settings.color} onChange=${(e) => save({ color: e.target.value }, 'Saved')} /></label>
+      </div>
+      <label class="field"><span class="field-label">Sites allowed to use it</span>
+        <textarea rows="3" value=${origins} onInput=${(e) => setOrigins(e.target.value)} placeholder="https://microbrands.store"></textarea>
+        <span class="hint">One per line. Your site (${w.site_url || 'set it above'}) is always included; add staging or preview addresses here.</span></label>
+      <div class="row gap">
+        <button class="btn small" onClick=${() => save({ origins: origins.split('\n').filter((x) => x.trim() && x.trim() !== new URL(w.site_url || 'https://x.invalid').origin) }, 'Saved')}>Save sites</button>
+        <button class="btn ghost small" onClick=${() => { if (confirm('Make a new key? The old snippet stops working until you update your site.')) save({ rotate: true }, 'New key made. Update the snippet on your site.'); }}>New key</button>
+      </div>`}
+  </div>`;
+}
+
 // ---------- Claude ----------
 
 function Claude() {
@@ -485,6 +525,10 @@ export function SettingsPage({ route }) {
 
     <${Section} id="templates" title="Ticket templates" lead=${`Starting points on the New ticket form in ${s.workspace_name}. A ticket’s “More” menu can save it as a template too.`}>
       <${Templates} />
+    <//>
+
+    <${Section} id="feedback" title="Feedback button" lead=${`Collect feedback straight from ${s.workspace_name}’s website.`}>
+      <${FeedbackButton} />
     <//>
 
     <${Section} id="claude" title="Claude and other apps" lead="Connect Bench to Claude so you can ask about your tickets, and let Claude create, update and comment on them, including from Claude Code while it works on your code.">

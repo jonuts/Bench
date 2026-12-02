@@ -77,6 +77,26 @@ async function acceptInvite(c, inv, { email, name }, passHash = '') {
   return user.id;
 }
 
+// Self-serve sign-up: a new workspace owned by this person. If the email
+// already has an account, it just gets the new workspace.
+async function signUp(c, { name, email, workspace_name, site_url }) {
+  const db = c.env.DB;
+  if (!authMethods(c.env, c.url).signup) throw forbidden('Sign-ups are closed. Ask someone for an invite link.');
+  let user = await first(db, `SELECT * FROM users WHERE email = ?`, email);
+  if (user && user.disabled) await run(db, `UPDATE users SET disabled = 0 WHERE id = ?`, user.id);
+  if (!user) {
+    if (!name) throw bad('Enter your name');
+    const count = await first(db, `SELECT COUNT(*) AS n FROM users`);
+    user = await first(db,
+      `INSERT INTO users (name, email, pass_hash, role, color, created_at) VALUES (?, ?, '', ?, ?, ?) RETURNING *`,
+      name, email, count.n ? 'member' : 'owner', count.n % 6, now());
+  }
+  const wsName = str(workspace_name, 80);
+  if (!wsName) throw bad('Name your workspace');
+  const wsId = await createWorkspace(db, user.id, wsName, cleanSite(site_url || ''));
+  return { userId: user.id, wsId };
+}
+
 async function liveInvite(db, token) {
   const inv = await first(db, `SELECT * FROM invites WHERE token_hash = ?`, await sha256hex(String(token || '')));
   if (!inv || inv.used_at || inv.expires_at < now()) throw notFound('This link has expired or was already used. Ask for a new one.');
@@ -128,6 +148,21 @@ export default function (route) {
     return json(await sendCode(c, (await readJson(c)).email, 'setup'));
   }, { public: true });
 
+  // ---- Sign up (anyone, when enabled) ----
+  route('POST', '/api/signup/code', async (c) => {
+    if (!authMethods(c.env, c.url).signup) throw forbidden('Sign-ups are closed. Ask someone for an invite link.');
+    return json(await sendCode(c, (await readJson(c)).email, 'signup'));
+  }, { public: true });
+
+  route('POST', '/api/signup', async (c) => {
+    const b = await readJson(c);
+    const email = await checkCode(c, b.email, b.code, 'signup');
+    const { userId, wsId } = await signUp(c, { name: str(b.name, 80), email, workspace_name: b.workspace_name, site_url: b.site_url });
+    const res = await signedIn(c, userId, wsId);
+    await logActivity(c, { verb: 'joined', type: 'member', targetId: userId, title: c.user.name });
+    return res;
+  }, { public: true });
+
   // ---- Email codes ----
   route('POST', '/api/login/code', async (c) => json(await sendCode(c, (await readJson(c)).email, 'login')), { public: true });
 
@@ -145,7 +180,7 @@ export default function (route) {
     const q = c.url.searchParams;
     const intent = { kind: q.get('intent') || 'login', next: safeNext(q.get('next')) };
     if (intent.kind === 'invite') intent.token = q.get('token');
-    if (intent.kind === 'setup') { intent.workspace_name = q.get('workspace_name'); intent.site_url = q.get('site_url'); }
+    if (intent.kind === 'setup' || intent.kind === 'signup') { intent.workspace_name = q.get('workspace_name'); intent.site_url = q.get('site_url'); }
     return googleStart(c, intent);
   }, { public: true });
 
@@ -164,12 +199,16 @@ export default function (route) {
       intent = g.intent;
       let userId;
       let wsId = null;
-      if (intent.kind === 'setup') {
+      if (intent.kind === 'signup') {
+        ({ userId, wsId } = await signUp(c, { name: g.name || g.email.split('@')[0], email: g.email, workspace_name: intent.workspace_name, site_url: intent.site_url }));
+        intent.next = `/#/me?welcome=1&ws=${wsId}`;
+      } else if (intent.kind === 'setup') {
         ({ userId, wsId } = await createOwner(c, { name: g.name || g.email.split('@')[0], email: g.email, workspace_name: intent.workspace_name, site_url: intent.site_url }));
       } else if (intent.kind === 'invite') {
         const inv = await liveInvite(db, intent.token);
         userId = await acceptInvite(c, inv, { email: g.email, name: g.name || g.email.split('@')[0] });
         wsId = inv.workspace_id;
+        intent.next = `/#/me?ws=${wsId}`;
         c.user = await first(db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, userId);
         await useMemberships(c, wsId);
         await logActivity(c, { verb: 'joined', type: 'member', targetId: userId, title: c.user.name });
@@ -178,7 +217,7 @@ export default function (route) {
         if (!u) throw bad(`There’s no Bench account for ${g.email}. Ask for an invite link, or sign in with the email you were invited with.`);
         userId = u.id;
       }
-      if (intent.kind === 'setup') {
+      if (intent.kind === 'setup' || intent.kind === 'signup') {
         c.user = await first(db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, userId);
         await useMemberships(c, wsId);
         await logActivity(c, { verb: 'joined', type: 'member', targetId: userId, title: c.user.name });
@@ -189,7 +228,8 @@ export default function (route) {
       return new Response(null, { status: 302, headers });
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(e);
-      const where = intent.kind === 'invite' ? `/#/invite/${intent.token}` : intent.kind === 'setup' ? '/#/setup' : '/#/login';
+      const where = intent.kind === 'invite' ? `/#/invite/${intent.token}` : intent.kind === 'setup' ? '/#/setup'
+        : intent.kind === 'signup' ? '/#/signup' : '/#/login';
       return back(where, e.message || 'Google sign-in failed');
     }
   }, { public: true });

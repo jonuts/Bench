@@ -431,7 +431,7 @@ export function Thread({ items, files = [], onChanged, onOpenFile, opener }) {
   return html`<div class="thread">
     ${opener && html`<div class="event">
       <span class="event-dot"><${Icon} name="plus" size=${12} /></span>
-      <span><strong>${nameOf(opener.user_id)}</strong> ${opener.text} <${Time} iso=${opener.at} /></span>
+      <span><strong>${opener.name || nameOf(opener.user_id)}</strong> ${opener.text} <${Time} iso=${opener.at} /></span>
     </div>`}
     ${items.map((c) => (c.body || (byComment[c.id] || []).length
       ? html`<${CommentItem} key=${c.id} c=${c} files=${byComment[c.id] || []} onChanged=${onChanged} onOpenFile=${onOpenFile} />`

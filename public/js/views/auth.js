@@ -127,6 +127,38 @@ export function SetupPage() {
   <//>`;
 }
 
+export function SignupPage({ route }) {
+  const auth = authOf();
+  const [v, bind] = useForm({ name: '', workspace_name: '', site_url: '' });
+  const [error] = useState(routeError(route));
+  useEffect(() => { document.title = 'Create a workspace · Bench'; }, []);
+  if (!auth.signup) {
+    return html`<${AuthCard} title="Sign-ups are closed" lead="Ask someone already on Bench to invite you.">
+      <p><a class="btn" href="#/login">Go to sign in</a></p><//>`;
+  }
+  const done = (s) => { setState({ session: s, needsSetup: false }); go('/me?welcome=1', { replace: true }); };
+  const ready = v.workspace_name.trim().length > 0;
+  return html`<${AuthCard} title="Create a workspace" lead="Free while Bench is new. You’ll be able to invite your team straight after.">
+    <div class="form">
+      <label class="field"><span class="field-label">Workspace name</span>
+        <input required placeholder="Your project or company" ...${bind('workspace_name')} /></label>
+      <label class="field"><span class="field-label">Your website <span class="muted">(optional)</span></span>
+        <input type="url" placeholder="https://…" ...${bind('site_url')} /></label>
+    </div>
+    <${ErrorNote} error=${error} />
+    ${auth.google && html`<div class=${ready ? '' : 'disabled-wrap'} title=${ready ? '' : 'Name your workspace first'}>
+      <${GoogleButton} intent="signup" extra=${{ workspace_name: v.workspace_name, site_url: v.site_url }} label="Sign up with Google" /></div>`}
+    ${auth.google && auth.email && html`<${Or} />`}
+    ${auth.email && html`<${CodeForm} sendPath="/signup/code"
+      before=${html`<label class="field"><span class="field-label">Your name</span><input autocomplete="name" ...${bind('name')} /></label>`}
+      verify=${async ({ email, code }) => {
+        if (!v.workspace_name.trim()) throw new Error('Name your workspace first (above)');
+        done(await post('/signup', { ...v, email, code }));
+      }} />`}
+    <p class="hint auth-switch">Already on Bench? <a href="#/login">Sign in</a></p>
+  <//>`;
+}
+
 export function LoginPage({ route }) {
   const auth = authOf();
   const [v, bind] = useForm({ email: '', password: '' });
@@ -159,6 +191,7 @@ export function LoginPage({ route }) {
     ${auth.google && html`<${GoogleButton} intent="login" />`}
     ${auth.google && auth.email && html`<${Or} />`}
     ${auth.email && html`<${CodeForm} sendPath="/login/code" verify=${async ({ email, code }) => finish(await post('/login/verify', { email, code }))} />`}
+    ${auth.signup && html`<p class="hint auth-switch">New to Bench? <a href="#/signup">Create a workspace</a></p>`}
   <//>`;
 }
 

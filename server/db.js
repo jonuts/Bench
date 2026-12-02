@@ -194,7 +194,16 @@ const V6 = [
   `CREATE INDEX IF NOT EXISTS login_codes_email ON login_codes(email)`,
 ];
 
-const MIGRATIONS = [V1, V2, V3, V4, V5, V6];
+// V7: the feedback button for websites, and self-serve sign-up.
+const V7 = [
+  `ALTER TABLE tickets ADD COLUMN source TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE tickets ADD COLUMN reporter TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE workspaces ADD COLUMN widget_key TEXT`,
+  `ALTER TABLE workspaces ADD COLUMN widget TEXT NOT NULL DEFAULT '{}'`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS workspaces_widget_key ON workspaces(widget_key)`,
+];
+
+const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7];
 
 let ready = false;
 

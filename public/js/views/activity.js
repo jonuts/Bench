@@ -22,12 +22,21 @@ function target(a) {
   }
 }
 
+// Who did it: a person, a website visitor (feedback button), or GitHub.
+function actorOf(a) {
+  if (a.user_id) return nameOf(a.user_id);
+  try { const d = a.data ? JSON.parse(a.data) : {}; if (d.via === 'feedback') return d.reporter || 'A visitor'; } catch { /* ignore */ }
+  return nameOf(null);
+}
+
 function sentence(a) {
   const d = a.data ? JSON.parse(a.data) : {};
   const T = target(a);
   const type = { ticket: '', spec: 'the spec ', demo: 'the demo ', milestone: 'the milestone ' }[a.target_type] || '';
   switch (`${a.target_type}:${a.verb}`) {
-    case 'ticket:created': return [html`opened a ${kindOf(d.kind).label.toLowerCase()} ${T}`];
+    case 'ticket:created': return d.via === 'feedback'
+      ? [html`sent feedback with the feedback button: ${T}`, d.excerpt ? html`<span class="excerpt" dir="auto">${d.excerpt}</span>` : null]
+      : [html`opened a ${kindOf(d.kind).label.toLowerCase()} ${T}`];
     case 'ticket:updated': return [html`updated ${T}`, html`<${Changes} changes=${d.changes} />`];
     case 'ticket:commented': return [html`commented on ${T}`, d.excerpt ? html`<span class="excerpt" dir="auto">${d.excerpt}</span>` : d.files ? `Attached ${plural(d.files, 'screen')}` : null, d.changes?.length ? html`<${Changes} changes=${d.changes} />` : null];
     case 'spec:created': return [html`started ${type}${T}`];
@@ -94,7 +103,7 @@ export function ActivityPage() {
           return html`<li class=${'feed-item' + (fresh ? ' fresh' : '')} key=${a.id}>
             <${Avatar} id=${a.user_id} size=${26} />
             <div class="feed-body">
-              <p><strong>${nameOf(a.user_id)}</strong> ${line} <${Time} iso=${a.created_at} />
+              <p><strong>${actorOf(a)}</strong> ${line} <${Time} iso=${a.created_at} />
                 ${fresh && html`<span class="new-chip">New</span>`}</p>
               ${details.filter(Boolean).map((x) => html`<p class="feed-detail">${x}</p>`)}
             </div>

@@ -9,6 +9,7 @@ import misc from './routes/misc.js';
 import relations from './routes/relations.js';
 import specs from './routes/specs.js';
 import tickets from './routes/tickets.js';
+import widget from './routes/widget.js';
 import { HttpError, first, json, now, run, sha256hex } from './util.js';
 
 const routes = [];
@@ -28,6 +29,7 @@ files(route);
 specs(route);
 misc(route);
 integrations(route);
+widget(route);
 
 // Personal API tokens: "Authorization: Bearer bench_…".
 async function tokenUser(c) {
