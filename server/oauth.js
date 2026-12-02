@@ -13,6 +13,7 @@
 
 import { createSession, getSessionUser, verifyPassword, checkThrottle, bumpThrottle, clearThrottle } from './auth.js';
 import { ensureSchema } from './db.js';
+import { authMethods, checkCode, sendCode } from './login.js';
 import { HttpError, all, first, json, now, randomToken, run, sha256hex } from './util.js';
 
 const ACCESS_SECONDS = 24 * 3600;
@@ -168,16 +169,21 @@ input:focus{outline:2px solid var(--ink);outline-offset:-1px}
 .err{background:#fff1e8;border:1px solid #f3c4a6;color:#7c2d12;padding:8px 10px;border-radius:5px;font-size:14px}
 .who{padding:10px 12px;background:#fff;border:1px solid var(--rule);border-radius:6px;margin-bottom:14px;font-size:14px}
 .small{font-size:12.5px}code{font-size:12.5px}
+.gbtn{display:flex;align-items:center;justify-content:center;gap:10px;height:42px;border:1px solid var(--rule);border-radius:5px;background:#fff;color:var(--ink);font-weight:600;text-decoration:none;margin-top:6px}
+.gbtn:hover{border-color:var(--ink)}
+.or{display:flex;align-items:center;gap:10px;color:var(--soft);font-size:13px;margin:16px 0 4px}.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--rule)}
 </style></head><body><main><div class="brand"><img src="/favicon.svg" width="24" height="24" alt="">Bench</div>${body}</main></body></html>`;
   return new Response(html, {
     status: 200,
     headers: {
       'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
-      'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'; default-src 'self'; style-src 'unsafe-inline'; img-src 'self'; form-action 'self' https: http://localhost:* http://127.0.0.1:* ",
+      'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'; default-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self' https: http://localhost:* http://127.0.0.1:* ",
       'referrer-policy': 'no-referrer', ...headers,
     },
   });
 }
+
+const GOOGLE_G = '<svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
 
 const errorPage = (msg, detail = '') => page('Can’t connect', `<h1>Can’t connect</h1><p>${esc(msg)}</p>
   <p class="small">Go back to the app you came from and try adding Bench again.</p>${detail ? `<p class="small" style="word-break:break-all;margin-top:12px">${esc(detail)}</p>` : ''}`);
@@ -223,7 +229,26 @@ async function authorize(c) {
   if (c.request.method === 'POST') {
     const token = csrfCookie(c);
     if (!token || token !== p.csrf) return errorPage('This page expired. Start again from the app.');
-    if (p.action === 'login') {
+    if (p.action === 'send_code' || p.action === 'verify_code') {
+      try {
+        if (p.action === 'send_code') {
+          const r = await sendCode(c, p.email, 'login');
+          p.code_sent = '1';
+          if (r.dev_code) p.dev_code = r.dev_code;
+        } else {
+          const email = await checkCode(c, p.email, p.code, 'login');
+          const u = await first(db, `SELECT id, name, email FROM users WHERE email = ? AND disabled = 0`, email);
+          if (!u) throw new HttpError(400, 'There’s no Bench account for that email.');
+          setCookie = await createSession(c, u.id);
+          user = u;
+        }
+      } catch (e) {
+        if (!(e instanceof HttpError)) throw e;
+        loginError = e.message;
+        if (p.action === 'verify_code') p.code_sent = '1';
+      }
+    } else if (p.action === 'login') {
+      if (!authMethods(c.env, c.url).password) return errorPage('Bench doesn’t use passwords any more.');
       const key = 'login:' + (c.request.headers.get('cf-connecting-ip') || 'local');
       try {
         await checkThrottle(db, key);
@@ -259,14 +284,32 @@ async function authorize(c) {
   const appName = client.name || appHost;
 
   let body;
+  const methods = authMethods(c.env, c.url);
   if (!user) {
-    body = `<h1>Sign in to connect ${esc(appName)}</h1>
-      <p>${esc(appName)} wants to use your Bench account.</p>
-      ${loginError ? `<p class="err">${esc(loginError)}</p>` : ''}
-      <form method="post" action="/oauth/authorize">${hidden}<input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="action" value="login">
+    const here = '/oauth/authorize?' + new URLSearchParams(AUTH_FIELDS.filter((k) => p[k]).map((k) => [k, p[k]])).toString();
+    const google = methods.google
+      ? `<a class="gbtn" href="/api/auth/google?intent=login&next=${encodeURIComponent(here)}">${GOOGLE_G} Continue with Google</a>` : '';
+    let form;
+    if (methods.password) {
+      form = `<form method="post" action="/oauth/authorize">${hidden}<input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="action" value="login">
         <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="username" required autofocus value="${esc(p.email || '')}">
         <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>
         <div class="row"><button class="primary">Sign in</button></div></form>`;
+    } else if (methods.email && p.code_sent) {
+      form = `<form method="post" action="/oauth/authorize">${hidden}<input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="action" value="verify_code">
+        <input type="hidden" name="email" value="${esc(p.email)}">
+        <p>We emailed a 6-digit code to <strong>${esc(p.email)}</strong>${p.dev_code ? ` (dev: ${esc(p.dev_code)})` : ''}.</p>
+        <label for="code">Code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" required autofocus>
+        <div class="row"><button class="primary">Sign in</button></div></form>`;
+    } else if (methods.email) {
+      form = `<form method="post" action="/oauth/authorize">${hidden}<input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="action" value="send_code">
+        <label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" required ${google ? '' : 'autofocus'} value="${esc(p.email || '')}">
+        <div class="row"><button class="primary">Email me a code</button></div></form>`;
+    }
+    body = `<h1>Sign in to connect ${esc(appName)}</h1>
+      <p>${esc(appName)} wants to use your Bench account.</p>
+      ${loginError ? `<p class="err">${esc(loginError)}</p>` : ''}
+      ${google}${google && form ? '<div class="or"><span>or</span></div>' : ''}${form || ''}`;
   } else {
     const ws = await all(db, `SELECT w.name FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? ORDER BY w.id`, user.id);
     body = `<h1>Connect ${esc(appName)} to Bench?</h1>

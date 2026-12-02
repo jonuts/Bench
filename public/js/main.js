@@ -229,7 +229,7 @@ function App() {
       <button class="btn primary" onClick=${() => location.reload()}>Reload</button></div></div>`;
   }
   if (route.parts[0] === 'invite') return html`<${InvitePage} token=${route.parts[1]} />`;
-  if (!st.session) return st.needsSetup ? html`<${SetupPage} />` : html`<${LoginPage} />`;
+  if (!st.session) return st.needsSetup ? html`<${SetupPage} />` : html`<${LoginPage} route=${route} />`;
   return html`<${Shell} route=${route} />`;
 }
 

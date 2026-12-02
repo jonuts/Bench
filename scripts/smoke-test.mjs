@@ -23,13 +23,25 @@ function client() {
 
 const A = client();
 const B = client();
-const s = await A.post('/setup', { name: 'Jonah Test', email: 'jonah@example.com', password: 'password123', workspace_name: 'Lug to Lug' });
+// Sign in with email codes when the server has them (run wrangler with LOG_LOGIN_CODES=1), else passwords.
+const auth = (await A.get('/session')).auth || { password: true };
+let s;
+if (auth.password) s = await A.post('/setup', { name: 'Jonah Test', email: 'jonah@example.com', password: 'password123', workspace_name: 'Lug to Lug' });
+else {
+  const { dev_code } = await A.post('/setup/code', { email: 'jonah@example.com' });
+  s = await A.post('/setup', { name: 'Jonah Test', email: 'jonah@example.com', code: dev_code, workspace_name: 'Lug to Lug' });
+}
 const ws1 = s.workspace.id;
 A.setWs(ws1);
 ok(s.workspace.key === 'LTL', 'workspace key derived: ' + s.workspace.key);
 const inv = await A.post('/invites');
 const token = inv.url.split('/invite/')[1];
-const sb = await B.post('/invite/' + token, { name: 'Dana Partner', email: 'dana@example.com', password: 'password123' });
+let sb;
+if (auth.password) sb = await B.post('/invite/' + token, { name: 'Dana Partner', email: 'dana@example.com', password: 'password123' });
+else {
+  const { dev_code } = await B.post('/invite/' + token + '/code', { email: 'dana@example.com' });
+  sb = await B.post('/invite/' + token, { name: 'Dana Partner', email: 'dana@example.com', code: dev_code });
+}
 B.setWs(sb.workspace.id);
 const dana = sb.user.id;
 const jonah = s.user.id;

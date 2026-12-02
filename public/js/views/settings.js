@@ -1,4 +1,4 @@
-// Settings: workspace, people (invites and reset links), your account,
+// Settings: workspace, people (invites), your account,
 // the "Send to Bench" bookmarklet, and backups.
 
 import { html, useEffect, useState } from 'preact';
@@ -435,8 +435,8 @@ export function SettingsPage({ route }) {
           <span class="person"><strong>${m.name}${m.id === user.id ? ' (you)' : ''}</strong>
             <span class="muted small">${m.email}${m.role === 'owner' ? ', owner' : ''}</span></span>
           ${m.id !== user.id && !m.disabled && html`<span class="row gap">
-            <button class="btn ghost small" onClick=${async () => { const r = await run(() => post(`/members/${m.id}/reset`)); if (r) setReset({ ...r, name: m.name }); }}>
-              <${Icon} name="key-round" size=${14} /> Reset link</button>
+            ${st.session.auth?.password && html`<button class="btn ghost small" onClick=${async () => { const r = await run(() => post(`/members/${m.id}/reset`)); if (r) setReset({ ...r, name: m.name }); }}>
+              <${Icon} name="key-round" size=${14} /> Reset link</button>`}
             ${user.role === 'owner' && html`<button class="btn ghost danger small" onClick=${() => {
               if (confirm(`Remove ${m.name} from ${s.workspace_name}? Their tickets and comments stay.`)) run(() => del(`/members/${m.id}`), 'Removed');
             }}>Remove</button>`}
@@ -464,7 +464,7 @@ export function SettingsPage({ route }) {
         </div>
         <div class="form-actions"><button class="btn">Save</button></div>
       </form>
-      <form class="form" onSubmit=${async (e) => {
+      ${st.session.auth?.password ? html`<form class="form" onSubmit=${async (e) => {
         e.preventDefault();
         const r = await run(() => patch('/me', pw), 'Password changed. Other devices are signed out.');
         if (r) setPw({ current_password: '', new_password: '' });
@@ -476,7 +476,7 @@ export function SettingsPage({ route }) {
             <input type="password" autocomplete="new-password" minLength="8" value=${pw.new_password} onInput=${(e) => setPw({ ...pw, new_password: e.target.value })} /></label>
         </div>
         <div class="form-actions"><button class="btn" disabled=${!pw.current_password || pw.new_password.length < 8}>Change password</button></div>
-      </form>
+      </form>` : html`<p class="small muted">You sign in with Google or a code sent to this email. There’s no password to remember.</p>`}
     <//>
 
     <${Section} id="notifications" title="Notifications" lead="Your Inbox always collects mentions, assignments, and replies on tickets you opened or own. Choose what also reaches your phone or email.">

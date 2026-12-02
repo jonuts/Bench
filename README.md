@@ -160,6 +160,35 @@ The Workers Free plan includes 10 minutes of browser time a day (at most one cap
 - Want a second lock? Put the site behind Cloudflare Access (Zero Trust → Access →
   Applications), free for up to 50 people.
 
+## Signing in
+
+No passwords: people sign in with **Google** or a **6-digit code sent by email**. Accounts are
+matched by email, so an existing account works with either. Until one of the two is set up,
+password sign-in keeps working, so nobody gets locked out.
+
+**Email codes** use [Resend](https://resend.com) (free for 3,000 emails a month), with a
+domain verified there:
+
+```sh
+npx wrangler pages secret put RESEND_API_KEY
+npx wrangler pages secret put EMAIL_FROM      # e.g. Bench <bench@toranify.com>
+```
+
+**Google**: in Google Cloud Console → APIs & Services → Credentials, create an *OAuth client ID*
+(type *Web application*) with the redirect URI `https://benchpm.pages.dev/api/auth/google/callback`.
+(The consent screen only needs the default `openid`, `email` and `profile` scopes.) Then:
+
+```sh
+npx wrangler pages secret put GOOGLE_CLIENT_ID
+npx wrangler pages secret put GOOGLE_CLIENT_SECRET
+```
+
+(Or add the four as *Secrets* in the Cloudflare dashboard → Workers & Pages → benchpm → Settings →
+Variables and Secrets, then redeploy.) The same email key also sends notification emails.
+
+For local testing, `npx wrangler pages dev --binding LOG_LOGIN_CODES=1` shows codes on screen
+instead of emailing them (this only works on localhost); `npm run test:auth` tests the flow.
+
 ## Notifications
 
 **Inbox** works on its own. **Push notifications** need no setup either: each person turns
