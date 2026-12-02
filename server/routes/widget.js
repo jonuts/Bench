@@ -39,11 +39,20 @@ function cors(origin) {
   };
 }
 
+// Which site is asking. Browsers send Origin on cross-site requests, but not
+// on same-site GETs (Bench's own test page), so fall back to Fetch Metadata.
+function requestOrigin(c) {
+  const o = c.request.headers.get('origin');
+  if (o && o !== 'null') return o;
+  if (c.request.headers.get('sec-fetch-site') === 'same-origin') return c.url.origin;
+  return null;
+}
+
 async function widgetWorkspace(c) {
   const ws = await first(c.env.DB, `SELECT * FROM workspaces WHERE widget_key = ?`, String(c.params.key || ''));
   if (!ws) throw notFound('Unknown feedback button');
   const settings = widgetSettings(ws);
-  const origin = c.request.headers.get('origin');
+  const origin = requestOrigin(c);
   // Bench's own test page may always use it.
   const allowed = origin && (origin === c.url.origin || settings.origins.includes(origin));
   return { ws, settings, origin, allowed };
@@ -107,14 +116,14 @@ export default function (route) {
       if (!allowed) return json({ ok: false, reason: `This site (${origin || 'unknown'}) isn’t on the feedback button’s allowed list in Bench.` }, 200, cors(origin));
       return json({ ok: true, label: settings.label, position: settings.position, color: settings.color }, 200, cors(origin));
     } catch (e) {
-      if (e instanceof HttpError) return json({ ok: false, reason: e.message }, 200, cors(c.request.headers.get('origin')));
+      if (e instanceof HttpError) return json({ ok: false, reason: e.message }, 200, cors(requestOrigin(c)));
       throw e;
     }
   }, { hook: true });
 
   route('POST', '/api/widget/:key/feedback', async (c) => {
     const db = c.env.DB;
-    const origin = c.request.headers.get('origin');
+    const origin = requestOrigin(c);
     const fail = (status, error) => json({ error }, status, cors(origin));
     let ctx;
     try { ctx = await widgetWorkspace(c); } catch (e) { return fail(404, e.message); }

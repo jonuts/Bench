@@ -5,7 +5,7 @@
 // cache is only used when the network isn't there. Bump VERSION when the list
 // of app files below changes.
 
-const VERSION = 'bench-v2';
+const VERSION = 'bench-v3';
 const SHELL = [
   '/', '/index.html', '/app.css', '/favicon.svg', '/manifest.webmanifest',
   '/vendor/preact.js', '/vendor/marked.js', '/vendor/purify.js',
@@ -35,7 +35,7 @@ function cacheKey(req) {
   return url.toString();
 }
 
-const NEVER = /^\/api\/(files\/\d+\/(raw|download)|demos\/\d+\/view|export|session|pulse|inbox|hooks)/;
+const NEVER = /^\/api\/(files\/\d+\/(raw|download)|demos\/\d+\/view|export|session|pulse|inbox|hooks|widget\/)/;
 
 self.addEventListener('fetch', (e) => {
   const req = e.request;
