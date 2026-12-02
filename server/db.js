@@ -3,6 +3,7 @@
 // new entry to MIGRATIONS (never edit an old one).
 
 import { HttpError, all, first, now, run, stmt } from './util.js';
+import { deliverWebhooks } from './hooks.js';
 
 const V1 = [
   `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)`,
@@ -110,7 +111,65 @@ const V3 = [
   `CREATE UNIQUE INDEX IF NOT EXISTS tickets_number ON tickets(workspace_id, number)`,
 ];
 
-const MIGRATIONS = [V1, V2, V3];
+// Starting templates for the New ticket form (editable in Settings).
+export const DEFAULT_TEMPLATES = [
+  { name: 'Bug report', kind: 'bug', priority: 'normal', tags: '', title: '',
+    body: '**Where:** \n\n**Steps to see it**\n1. \n\n**What happened**\n\n**What should happen**\n' },
+  { name: 'Page feedback', kind: 'feedback', priority: 'normal', tags: '', title: '',
+    body: '**What I noticed**\n\n**Why it matters**\n\n**Idea**\n' },
+  { name: 'Feature', kind: 'feature', priority: 'normal', tags: '', title: '',
+    body: '**Goal**\n\n**Done when**\n- [ ] \n- [ ] \n' },
+];
+const sq = (s) => `'${String(s).replace(/'/g, "''")}'`;
+
+// V4: subtasks, ticket links, recurring tickets, archiving, notifications,
+// templates, API tokens, webhooks, web push and GitHub links.
+const V4 = [
+  `ALTER TABLE tickets ADD COLUMN parent_id INTEGER`,
+  `ALTER TABLE tickets ADD COLUMN repeat TEXT NOT NULL DEFAULT ''`,
+  `CREATE INDEX IF NOT EXISTS tickets_parent ON tickets(parent_id)`,
+  `CREATE INDEX IF NOT EXISTS tickets_assignee ON tickets(assignee_id, status)`,
+  `ALTER TABLE milestones ADD COLUMN archived_at TEXT`,
+  `ALTER TABLE specs ADD COLUMN archived_at TEXT`,
+  `ALTER TABLE demos ADD COLUMN archived_at TEXT`,
+  `ALTER TABLE workspaces ADD COLUMN key TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE workspaces ADD COLUMN github_token TEXT`,
+  `ALTER TABLE workspaces ADD COLUMN github_secret TEXT`,
+  `ALTER TABLE users ADD COLUMN notify TEXT NOT NULL DEFAULT '{}'`,
+  `CREATE TABLE IF NOT EXISTS ticket_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id INTEGER NOT NULL,
+    from_id INTEGER NOT NULL, to_id INTEGER NOT NULL, kind TEXT NOT NULL,
+    created_by INTEGER, created_at TEXT NOT NULL, UNIQUE (from_id, to_id, kind))`,
+  `CREATE INDEX IF NOT EXISTS ticket_links_to ON ticket_links(to_id)`,
+  `CREATE TABLE IF NOT EXISTS ticket_refs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id INTEGER NOT NULL, ticket_id INTEGER NOT NULL,
+    kind TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', url TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    UNIQUE (ticket_id, url))`,
+  `CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, workspace_id INTEGER NOT NULL,
+    kind TEXT NOT NULL, actor_id INTEGER, target_type TEXT NOT NULL, target_id INTEGER, comment_id INTEGER,
+    title TEXT NOT NULL DEFAULT '', excerpt TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, read_at TEXT)`,
+  `CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id, id)`,
+  `CREATE TABLE IF NOT EXISTS templates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id INTEGER NOT NULL, name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'task', title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '',
+    tags TEXT NOT NULL DEFAULT '', priority TEXT NOT NULL DEFAULT 'normal', position INTEGER NOT NULL DEFAULT 0,
+    created_by INTEGER, created_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS api_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, last_used_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS webhooks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id INTEGER NOT NULL, url TEXT NOT NULL, secret TEXT NOT NULL,
+    created_by INTEGER, created_at TEXT NOT NULL, last_status INTEGER, last_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS push_subs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, endpoint TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL)`,
+  ...DEFAULT_TEMPLATES.map((t, i) => `INSERT INTO templates (workspace_id, name, kind, title, body, tags, priority, position, created_at)
+     SELECT id, ${sq(t.name)}, ${sq(t.kind)}, ${sq(t.title)}, ${sq(t.body)}, ${sq(t.tags)}, ${sq(t.priority)}, ${i}, datetime('now') FROM workspaces`),
+];
+
+const MIGRATIONS = [V1, V2, V3, V4];
 
 let ready = false;
 
@@ -142,7 +201,7 @@ export async function getMembers(db, wsId) {
 
 export async function getMemberships(db, userId) {
   return all(db,
-    `SELECT w.id, w.name, w.site_url, m.role, m.last_read_activity
+    `SELECT w.id, w.name, w.site_url, w.key, m.role, m.last_read_activity
        FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
       WHERE m.user_id = ? ORDER BY w.id`, userId);
 }
@@ -170,7 +229,20 @@ export async function createWorkspace(db, userId, name, siteUrl) {
   await run(db, `INSERT INTO workspace_members (workspace_id, user_id, role, last_read_activity, created_at) VALUES (?, ?, 'owner', ?, ?)`,
     row.id, userId, last.m, t);
   await seedViews(db, row.id, userId);
+  await db.batch(DEFAULT_TEMPLATES.map((tp, i) =>
+    stmt(db, `INSERT INTO templates (workspace_id, name, kind, title, body, tags, priority, position, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      row.id, tp.name, tp.kind, tp.title, tp.body, tp.tags, tp.priority, i, userId, t)));
   return row.id;
+}
+
+// Short key used in GitHub commit messages ("LTL-12"). Derived from the name
+// until someone sets one in Settings.
+export function wsKey(ws) {
+  if (ws.key) return ws.key;
+  const words = String(ws.name || '').toUpperCase().match(/[A-Z0-9]+/g) || [];
+  let k = words.length > 1 ? words.map((w) => w[0]).join('') : (words[0] || 'B').slice(0, 3);
+  if (k.length < 2) k = (words[0] || 'BEN').slice(0, 3);
+  return k.slice(0, 6);
 }
 
 // The default saved views ("bins" in Lighthouse terms), created at setup.
@@ -205,9 +277,13 @@ export async function logActivity(c, { verb, type, targetId, title, data, replac
       await run(db, `DELETE FROM activity WHERE id = ?`, last.id);
     }
   }
+  const at = now();
   await run(
     db,
     `INSERT INTO activity (workspace_id, user_id, verb, target_type, target_id, title, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    c.ws.id, uid, verb, type, targetId, title ?? null, data ? JSON.stringify(data) : null, now(),
+    c.ws.id, uid, verb, type, targetId, title ?? null, data ? JSON.stringify(data) : null, at,
   );
+  const job = deliverWebhooks(c, { verb, type, targetId, title, data, at }).catch((e) => console.error('webhook', e));
+  if (c.ctx?.waitUntil) c.ctx.waitUntil(job);
+  else await job;
 }

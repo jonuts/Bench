@@ -1,9 +1,10 @@
 // Tickets, their timeline (comments + field changes, Lighthouse style), and saved views.
 
 import { logActivity, own } from '../db.js';
+import { findMentions, notify, wsMembers } from '../notify.js';
 import { DEFAULT_ORDER, parseQuery } from '../query.js';
 import {
-  CLOSED, KINDS, OPEN, PRIORITIES, STATUSES, all, bad, dateOrNull, first, forbidden, has, id, json, normalizeTags,
+  CLOSED, KINDS, OPEN, PRIORITIES, REPEATS, STATUSES, all, bad, dateOrNull, first, forbidden, has, id, json, normalizeTags,
   notFound, now, oneOf, readJson, run, str,
 } from '../util.js';
 
@@ -12,7 +13,12 @@ const LIST_COLUMNS = `t.id, t.number, t.title, t.kind, t.status, t.priority, t.a
   (SELECT COUNT(*) FROM comments c WHERE c.parent_type = 'ticket' AND c.parent_id = t.id AND c.body != '') AS comment_count,
   (SELECT COUNT(*) FROM files f WHERE f.parent_type = 'ticket' AND f.parent_id = t.id) AS file_count,
   (SELECT f.id FROM files f WHERE f.parent_type = 'ticket' AND f.parent_id = t.id AND f.content_type LIKE 'image/%' ORDER BY f.id LIMIT 1) AS cover_id,
-  CASE WHEN t.updated_by IS NOT ? AND (r.read_at IS NULL OR r.read_at < t.updated_at) THEN 1 ELSE 0 END AS unread`;
+  CASE WHEN t.updated_by IS NOT ? AND (r.read_at IS NULL OR r.read_at < t.updated_at) THEN 1 ELSE 0 END AS unread,
+  t.parent_id, t.repeat, (SELECT p.number FROM tickets p WHERE p.id = t.parent_id) AS parent_number,
+  (SELECT COUNT(*) FROM tickets s WHERE s.parent_id = t.id) AS sub_total,
+  (SELECT COUNT(*) FROM tickets s WHERE s.parent_id = t.id AND s.status IN ('done','wontdo')) AS sub_done,
+  (SELECT COUNT(*) FROM ticket_links l JOIN tickets b ON b.id = l.from_id
+     WHERE l.to_id = t.id AND l.kind = 'blocks' AND b.status NOT IN ('done','wontdo')) AS blocked_by_open`;
 
 // People in the current workspace (for assignee:name searches).
 async function users(c) {
@@ -39,7 +45,7 @@ export async function countTickets(c, q, userList) {
 }
 
 // Validate an incoming ticket patch. Returns only the fields that were sent.
-async function cleanFields(c, b) {
+export async function cleanFields(c, b) {
   const db = c.env.DB;
   const f = {};
   if (has(b, 'title')) {
@@ -53,6 +59,7 @@ async function cleanFields(c, b) {
   if (has(b, 'tags')) f.tags = normalizeTags(b.tags);
   if (has(b, 'due_date')) f.due_date = dateOrNull(b.due_date);
   if (has(b, 'page_url')) f.page_url = str(b.page_url, 1000);
+  if (has(b, 'repeat')) f.repeat = b.repeat ? oneOf(b.repeat, REPEATS, 'repeat') : '';
   if (has(b, 'position')) {
     const p = Number(b.position);
     if (!Number.isFinite(p)) throw bad('Bad position');
@@ -70,10 +77,90 @@ async function cleanFields(c, b) {
     if (!ref || !(await first(db, sql, ref, c.ws.id))) throw bad(`Unknown ${key.replace('_id', '')}`);
     f[key] = ref;
   }
+  if (has(b, 'parent_number')) {
+    if (!b.parent_number) f.parent_id = null;
+    else {
+      const p = await first(db, `SELECT id FROM tickets WHERE workspace_id = ? AND number = ?`, c.ws.id, id(b.parent_number));
+      if (!p) throw bad(`There’s no ticket #${b.parent_number} in this workspace`);
+      f.parent_id = p.id;
+    }
+  }
   return f;
 }
 
-async function topPosition(c, status) {
+// A ticket can't end up inside itself.
+async function checkParent(db, ticketId, parentId) {
+  let cur = parentId;
+  for (let i = 0; cur && i < 30; i++) {
+    if (cur === ticketId) throw bad('A ticket can’t be a subtask of itself or of its own subtasks');
+    cur = (await first(db, `SELECT parent_id FROM tickets WHERE id = ?`, cur))?.parent_id;
+  }
+}
+
+// ---------- recurring tickets ----------
+
+function addDays(d, n) {
+  const x = new Date(d + 'T12:00:00Z');
+  x.setUTCDate(x.getUTCDate() + n);
+  return x.toISOString().slice(0, 10);
+}
+function addMonths(d, n) {
+  const [y, m, day] = d.split('-').map(Number);
+  const target = new Date(Date.UTC(y, m - 1 + n, 1, 12));
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0, 12)).getUTCDate();
+  target.setUTCDate(Math.min(day, last));
+  return target.toISOString().slice(0, 10);
+}
+const dow = (d) => new Date(d + 'T12:00:00Z').getUTCDay();
+function step(d, rule) {
+  switch (rule) {
+    case 'daily': return addDays(d, 1);
+    case 'weekdays': { let x = addDays(d, 1); while (dow(x) === 5 || dow(x) === 6) x = addDays(x, 1); return x; }
+    case 'weekdays-mf': { let x = addDays(d, 1); while (dow(x) === 0 || dow(x) === 6) x = addDays(x, 1); return x; }
+    case 'weekly': return addDays(d, 7);
+    case 'biweekly': return addDays(d, 14);
+    case 'monthly': return addMonths(d, 1);
+    case 'quarterly': return addMonths(d, 3);
+    case 'yearly': return addMonths(d, 12);
+    default: return null;
+  }
+}
+// Next due date after `due` (or today), never in the past.
+export function nextDue(rule, due) {
+  const today = now().slice(0, 10);
+  let d = step(due || today, rule);
+  for (let i = 0; d && d < today && i < 1000; i++) d = step(d, rule);
+  return d;
+}
+// Fresh checklist for the next round.
+const untick = (body) => String(body || '').replace(/^(\s*(?:[-*+]|\d+[.)])\s+\[)[xX](\])/gm, '$1 $2');
+
+async function spawnNext(c, t) {
+  const db = c.env.DB;
+  const due = nextDue(t.repeat, t.due_date);
+  const ts = now();
+  let milestone = t.milestone_id;
+  if (milestone) {
+    const m = await first(db, `SELECT completed_at, archived_at FROM milestones WHERE id = ?`, milestone);
+    if (!m || m.completed_at || m.archived_at) milestone = null;
+  }
+  const status = 'todo';
+  const row = await first(db,
+    `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, assignee_id, milestone_id, spec_id, tags, due_date, page_url,
+       position, parent_id, repeat, created_by, updated_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, number`,
+    c.ws.id, await nextNumber(c), t.title, untick(t.body), t.kind, status, t.priority, t.assignee_id, milestone, t.spec_id,
+    t.tags, due, t.page_url, await topPosition(c, status), t.parent_id, t.repeat, c.user?.id ?? null, c.user?.id ?? null, ts, ts);
+  await run(db, `UPDATE tickets SET repeat = '' WHERE id = ?`, t.id);
+  await run(db, `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at) VALUES ('ticket', ?, ?, '', ?, ?)`,
+    t.id, c.user?.id ?? null, JSON.stringify([{ field: 'repeat_next', to: row.number }]), ts);
+  await run(db, `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at) VALUES ('ticket', ?, ?, '', ?, ?)`,
+    row.id, c.user?.id ?? null, JSON.stringify([{ field: 'repeat_prev', to: t.number }]), ts);
+  await logActivity(c, { verb: 'created', type: 'ticket', targetId: row.id, title: t.title, data: { kind: t.kind, number: row.number, repeat: t.repeat } });
+  return row;
+}
+
+export async function topPosition(c, status) {
   const r = await first(c.env.DB, `SELECT MIN(position) AS p FROM tickets WHERE workspace_id = ? AND status = ?`, c.ws.id, status);
   return (r?.p ?? 0) - 1;
 }
@@ -99,7 +186,10 @@ export async function recordChanges(c, ticket, changes) {
     `SELECT id, user_id, body, changes, created_at FROM comments WHERE parent_type = 'ticket' AND parent_id = ? ORDER BY id DESC LIMIT 1`,
     ticket.id);
   let merged = changes;
-  if (last && last.user_id === c.user.id && !last.body && last.changes && Date.now() - Date.parse(last.created_at) < 5 * 60000) {
+  // Links, moves and the like each get their own line; field edits fold together.
+  const own = (list) => list.some((ch) => ['link', 'unlink', 'moved', 'repeat_next', 'repeat_prev', 'github'].includes(ch.field));
+  if (last && last.user_id === c.user.id && !last.body && last.changes && !own(changes) && !own(JSON.parse(last.changes))
+      && Date.now() - Date.parse(last.created_at) < 5 * 60000) {
     merged = mergeChanges(JSON.parse(last.changes), changes);
     if (merged.length) await run(db, `UPDATE comments SET changes = ?, created_at = ? WHERE id = ?`, JSON.stringify(merged), t, last.id);
     else await run(db, `DELETE FROM comments WHERE id = ?`, last.id);
@@ -123,14 +213,78 @@ export async function touchTicket(db, ticketId, userId) {
 }
 
 // URLs and #refs use the ticket's number within the current workspace.
-async function getTicket(c, number) {
+export async function getTicket(c, number) {
   const t = await first(c.env.DB, `SELECT * FROM tickets WHERE workspace_id = ? AND number = ?`, c.ws.id, number);
   if (!t) throw notFound(`Ticket #${number} doesn’t exist in this workspace (it may have been deleted)`);
   return t;
 }
 
-async function nextNumber(c) {
+export async function nextNumber(c) {
   return (await first(c.env.DB, `SELECT COALESCE(MAX(number), 0) + 1 AS n FROM tickets WHERE workspace_id = ?`, c.ws.id)).n;
+}
+
+// Shared by single edits, bulk edits and GitHub: writes the fields, records
+// the change in the timeline, notifies people and rolls recurring tickets.
+export async function applyUpdate(c, ticket, f, { quiet = false } = {}) {
+  const db = c.env.DB;
+  if (has(f, 'parent_id') && f.parent_id) await checkParent(db, ticket.id, f.parent_id);
+  if (f.status && f.status !== ticket.status && !has(f, 'position')) f.position = await topPosition(c, f.status);
+  let justClosed = false;
+  if (f.status && f.status !== ticket.status) {
+    const wasClosed = CLOSED.includes(ticket.status);
+    const isClosed = CLOSED.includes(f.status);
+    if (isClosed && !wasClosed) { f.closed_at = now(); justClosed = true; }
+    if (!isClosed && wasClosed) f.closed_at = null;
+  }
+  const changes = [];
+  for (const [k, v] of Object.entries(f)) {
+    if (k === 'position' || k === 'closed_at') continue;
+    if ((ticket[k] ?? null) === (v ?? null)) continue;
+    if (k === 'body') changes.push({ field: 'body' });
+    else if (k === 'parent_id') {
+      const num = async (pid) => (pid ? (await first(db, `SELECT number FROM tickets WHERE id = ?`, pid))?.number ?? null : null);
+      changes.push({ field: 'parent', from: await num(ticket.parent_id), to: await num(v) });
+    } else changes.push({ field: k, from: ticket[k] ?? null, to: v ?? null });
+  }
+  const keys = Object.keys(f);
+  const uid = c.user?.id ?? null;
+  if (keys.length) {
+    const touch = changes.length > 0;
+    const sets = keys.map((k) => `${k} = ?`);
+    if (touch) sets.push('updated_at = ?', 'updated_by = ?');
+    await run(db, `UPDATE tickets SET ${sets.join(', ')} WHERE id = ?`,
+      ...keys.map((k) => f[k]), ...(touch ? [now(), uid] : []), ticket.id);
+  }
+  const title = f.title || ticket.title;
+  if (c.user) await recordChanges(c, { id: ticket.id, number: ticket.number, title }, changes);
+  else if (changes.length) {
+    await run(db, `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at) VALUES ('ticket', ?, NULL, '', ?, ?)`,
+      ticket.id, JSON.stringify(changes), now());
+    await logActivity(c, { verb: 'updated', type: 'ticket', targetId: ticket.id, title, data: { changes, number: ticket.number } });
+  }
+  if (changes.length && uid) {
+    await run(db, `INSERT OR REPLACE INTO ticket_reads (user_id, ticket_id, read_at) VALUES (?, ?, ?)`, uid, ticket.id, now());
+  }
+  if (!quiet && changes.length) {
+    const items = [];
+    if (has(f, 'assignee_id') && f.assignee_id && f.assignee_id !== ticket.assignee_id) items.push({ userId: f.assignee_id, kind: 'assigned' });
+    if (has(f, 'body') && f.body !== ticket.body) {
+      const members = await wsMembers(db, c.ws.id);
+      const before = new Set(findMentions(ticket.body, members));
+      for (const u of findMentions(f.body, members)) if (!before.has(u)) items.push({ userId: u, kind: 'mention' });
+    }
+    if (justClosed) items.push({ userId: ticket.created_by, kind: 'status' });
+    if (items.length) {
+      await notify(c, items, { targetType: 'ticket', targetId: ticket.id, title, number: ticket.number,
+        excerpt: justClosed ? `Closed as ${f.status === 'done' ? 'done' : 'won’t do'}` : '' });
+    }
+  }
+  let next = null;
+  const repeat = has(f, 'repeat') ? f.repeat : ticket.repeat;
+  if (justClosed && repeat) {
+    next = await spawnNext(c, { ...ticket, ...f, repeat });
+  }
+  return { changes, next };
 }
 
 export default function (route) {
@@ -149,10 +303,10 @@ export default function (route) {
     const t = now();
     const row = await first(db,
       `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, assignee_id, milestone_id, spec_id, tags, due_date, page_url,
-         position, created_by, updated_by, created_at, updated_at, closed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, number`,
+         position, parent_id, repeat, created_by, updated_by, created_at, updated_at, closed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, number`,
       c.ws.id, await nextNumber(c), f.title, f.body || '', f.kind || 'task', status, f.priority || 'normal', f.assignee_id ?? null, f.milestone_id ?? null,
-      f.spec_id ?? null, f.tags || '', f.due_date ?? null, f.page_url || '', await topPosition(c, status),
+      f.spec_id ?? null, f.tags || '', f.due_date ?? null, f.page_url || '', await topPosition(c, status), f.parent_id ?? null, f.repeat || '',
       c.user.id, c.user.id, t, t, CLOSED.includes(status) ? t : null);
     const fileIds = (Array.isArray(b.file_ids) ? b.file_ids : []).map(id).filter(Boolean).slice(0, 50);
     if (fileIds.length) {
@@ -162,50 +316,36 @@ export default function (route) {
     }
     await run(db, `INSERT OR REPLACE INTO ticket_reads (user_id, ticket_id, read_at) VALUES (?, ?, ?)`, c.user.id, row.id, t);
     await logActivity(c, { verb: 'created', type: 'ticket', targetId: row.id, title: f.title, data: { kind: f.kind || 'task', number: row.number } });
+    const items = f.assignee_id ? [{ userId: f.assignee_id, kind: 'assigned' }] : [];
+    if (f.body) for (const u of findMentions(f.body, await wsMembers(db, c.ws.id))) items.push({ userId: u, kind: 'mention' });
+    if (items.length) await notify(c, items, { targetType: 'ticket', targetId: row.id, title: f.title, number: row.number, excerpt: (f.body || '').slice(0, 200) });
     return json({ ticket: await getTicket(c, row.number) });
   });
 
   route('GET', '/api/tickets/:id', async (c) => {
     const db = c.env.DB;
     const ticket = await getTicket(c, id(c.params.id));
-    const [timeline, files] = await Promise.all([
+    const [timeline, files, subtasks, links, refs, parent] = await Promise.all([
       all(db, `SELECT * FROM comments WHERE parent_type = 'ticket' AND parent_id = ? ORDER BY id`, ticket.id),
       all(db, `SELECT * FROM files WHERE parent_type = 'ticket' AND parent_id = ? ORDER BY id`, ticket.id),
+      all(db, `SELECT id, number, title, status, kind, priority, assignee_id, due_date FROM tickets WHERE parent_id = ?
+               ORDER BY CASE WHEN status IN ('done','wontdo') THEN 1 ELSE 0 END, number`, ticket.id),
+      all(db, `SELECT l.id, l.kind, 'out' AS dir, t.number, t.title, t.status FROM ticket_links l JOIN tickets t ON t.id = l.to_id WHERE l.from_id = ?
+               UNION ALL
+               SELECT l.id, l.kind, 'in' AS dir, t.number, t.title, t.status FROM ticket_links l JOIN tickets t ON t.id = l.from_id WHERE l.to_id = ?
+               ORDER BY 1`, ticket.id, ticket.id),
+      all(db, `SELECT * FROM ticket_refs WHERE ticket_id = ? ORDER BY id`, ticket.id),
+      ticket.parent_id ? first(db, `SELECT number, title, status FROM tickets WHERE id = ?`, ticket.parent_id) : null,
     ]);
     await run(db, `INSERT OR REPLACE INTO ticket_reads (user_id, ticket_id, read_at) VALUES (?, ?, ?)`, c.user.id, ticket.id, now());
-    return json({ ticket, timeline, files });
+    return json({ ticket, timeline, files, subtasks, links, refs, parent });
   });
 
   route('PATCH', '/api/tickets/:id', async (c) => {
-    const db = c.env.DB;
     const ticket = await getTicket(c, id(c.params.id));
     const f = await cleanFields(c, await readJson(c));
-    if (f.status && f.status !== ticket.status && !has(f, 'position')) f.position = await topPosition(c, f.status);
-    if (f.status && f.status !== ticket.status) {
-      const wasClosed = CLOSED.includes(ticket.status);
-      const isClosed = CLOSED.includes(f.status);
-      if (isClosed && !wasClosed) f.closed_at = now();
-      if (!isClosed && wasClosed) f.closed_at = null;
-    }
-    const changes = [];
-    for (const [k, v] of Object.entries(f)) {
-      if (k === 'position' || k === 'closed_at') continue;
-      if ((ticket[k] ?? null) === (v ?? null)) continue;
-      changes.push(k === 'body' ? { field: 'body' } : { field: k, from: ticket[k] ?? null, to: v ?? null });
-    }
-    const keys = Object.keys(f);
-    if (keys.length) {
-      const touch = changes.length > 0;
-      const sets = keys.map((k) => `${k} = ?`);
-      if (touch) sets.push('updated_at = ?', 'updated_by = ?');
-      await run(db, `UPDATE tickets SET ${sets.join(', ')} WHERE id = ?`,
-        ...keys.map((k) => f[k]), ...(touch ? [now(), c.user.id] : []), ticket.id);
-    }
-    await recordChanges(c, { id: ticket.id, number: ticket.number, title: f.title || ticket.title }, changes);
-    if (changes.length) {
-      await run(db, `INSERT OR REPLACE INTO ticket_reads (user_id, ticket_id, read_at) VALUES (?, ?, ?)`, c.user.id, ticket.id, now());
-    }
-    return json({ ticket: await getTicket(c, ticket.number) });
+    const res = await applyUpdate(c, ticket, f);
+    return json({ ticket: await getTicket(c, ticket.number), next: res.next || null });
   });
 
   route('DELETE', '/api/tickets/:id', async (c) => {
@@ -219,6 +359,10 @@ export default function (route) {
       db.prepare(`DELETE FROM files WHERE parent_type = 'ticket' AND parent_id = ?`).bind(ticket.id),
       db.prepare(`DELETE FROM comments WHERE parent_type = 'ticket' AND parent_id = ?`).bind(ticket.id),
       db.prepare(`DELETE FROM ticket_reads WHERE ticket_id = ?`).bind(ticket.id),
+      db.prepare(`DELETE FROM ticket_links WHERE from_id = ? OR to_id = ?`).bind(ticket.id, ticket.id),
+      db.prepare(`DELETE FROM ticket_refs WHERE ticket_id = ?`).bind(ticket.id),
+      db.prepare(`DELETE FROM notifications WHERE target_type = 'ticket' AND target_id = ?`).bind(ticket.id),
+      db.prepare(`UPDATE tickets SET parent_id = NULL WHERE parent_id = ?`).bind(ticket.id),
       db.prepare(`DELETE FROM tickets WHERE id = ?`).bind(ticket.id),
     ]);
     await logActivity(c, { verb: 'deleted', type: 'ticket', targetId: ticket.id, title: ticket.title, data: { number: ticket.number } });
@@ -237,9 +381,11 @@ export default function (route) {
     const body = String(b.body ?? '').trim().slice(0, 50000);
     const fileIds = (Array.isArray(b.file_ids) ? b.file_ids : []).map(id).filter(Boolean).slice(0, 50);
     let changes = [];
+    let justClosed = false;
     if (type === 'ticket' && b.status && b.status !== parent.status) {
       const status = oneOf(b.status, STATUSES, 'status');
       changes = [{ field: 'status', from: parent.status, to: status }];
+      justClosed = CLOSED.includes(status) && !CLOSED.includes(parent.status);
       const closedAt = CLOSED.includes(status) ? (CLOSED.includes(parent.status) ? parent.closed_at : now()) : null;
       await run(db, `UPDATE tickets SET status = ?, closed_at = ?, position = ? WHERE id = ?`,
         status, closedAt, await topPosition(c, status), parent.id);
@@ -261,9 +407,22 @@ export default function (route) {
     }
     await logActivity(c, {
       verb: 'commented', type, targetId: parent.id, title: parent.title,
-      data: { excerpt: body.slice(0, 160), changes: changes.filter((ch) => ch.field === 'status'), files: fileIds.length },
+      data: { excerpt: body.slice(0, 160), changes: changes.filter((ch) => ch.field === 'status'), files: fileIds.length,
+        ...(type === 'ticket' ? { number: parent.number } : {}) },
     });
-    return json({ comment: await first(db, `SELECT * FROM comments WHERE id = ?`, row.id) });
+    // Inbox: @mentions, plus whoever opened or owns the ticket.
+    const items = findMentions(body, await wsMembers(db, c.ws.id)).map((u) => ({ userId: u, kind: 'mention' }));
+    if (type === 'ticket') {
+      items.push({ userId: parent.assignee_id, kind: justClosed ? 'status' : 'comment' });
+      items.push({ userId: parent.created_by, kind: justClosed ? 'status' : 'comment' });
+    } else {
+      items.push({ userId: parent.created_by, kind: 'comment' });
+    }
+    await notify(c, items, { targetType: type, targetId: parent.id, commentId: row.id, title: parent.title,
+      number: type === 'ticket' ? parent.number : null, excerpt: body.slice(0, 200) });
+    let next = null;
+    if (justClosed && parent.repeat) next = await spawnNext(c, { ...parent, status: b.status });
+    return json({ comment: await first(db, `SELECT * FROM comments WHERE id = ?`, row.id), next });
   });
 
   route('PATCH', '/api/comments/:id', async (c) => {

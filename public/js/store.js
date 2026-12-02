@@ -9,7 +9,8 @@ let state = {
   views: [],
   milestones: [],
   specs: [],
-  pulse: { unread: 0, latest: 0 },
+  pulse: { unread: 0, latest: 0, inbox: 0 },
+  templates: null, // loaded when the New ticket form first needs them
   tick: 0, // bumps when someone else changed something; pages reload on it
 };
 const subs = new Set();
@@ -51,7 +52,7 @@ export async function switchWorkspace(id, { stay = false } = {}) {
   if (workspace()?.id === id) return;
   setPref('ws', id);
   lastLatest = 0;
-  setState({ views: [], milestones: [], specs: [] });
+  setState({ views: [], milestones: [], specs: [], templates: null });
   await loadSession();
   await refreshLists().catch(() => {});
   setState((s) => ({ tick: s.tick + 1 }));
@@ -67,6 +68,11 @@ export async function refreshLists() {
 export const refreshViews = async () => setState({ views: (await get('/views')).views });
 export const refreshMilestones = async () => setState({ milestones: (await get('/milestones')).milestones });
 export const refreshSpecs = async () => setState({ specs: (await get('/specs')).specs });
+export const refreshTemplates = async () => setState({ templates: (await get('/templates')).templates });
+
+// Link to a ticket in any workspace you're in.
+export const ticketHref = (number, wsId) => `#/t/${number}${wsId && wsId !== workspace()?.id ? `?ws=${wsId}` : ''}`;
+export const workspaceName = (id) => (state.session?.workspaces || []).find((w) => w.id === id)?.name || '';
 
 // Polls lightly so your partner's changes show up without reloading.
 let lastLatest = 0;
@@ -74,6 +80,7 @@ export async function pollPulse() {
   if (!state.session) return;
   try {
     const p = await get('/pulse');
+    try { navigator.setAppBadge?.(p.inbox || 0); } catch { /* not supported */ }
     const changed = lastLatest && p.latest !== lastLatest && p.workspace_id === workspace()?.id;
     lastLatest = p.workspace_id === workspace()?.id ? p.latest : 0;
     setState({ pulse: p });

@@ -3,6 +3,16 @@
 
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
+import { getState } from './store.js';
+
+// "@dana" → highlighted if it names someone in this workspace.
+function mentioned(word) {
+  const w = word.toLowerCase();
+  return (getState().session?.members || []).find((u) => {
+    const name = u.name.toLowerCase();
+    return w === name.split(/\s+/)[0] || w === name.replace(/\s+/g, '') || w === u.email.toLowerCase().split('@')[0];
+  });
+}
 
 marked.use({
   gfm: true,
@@ -23,6 +33,27 @@ marked.use({
       },
       renderer(t) {
         return `<a href="#/t/${t.id}" class="tref">#${t.id}</a>`;
+      },
+    },
+    {
+      name: 'mention',
+      level: 'inline',
+      start(src) {
+        const m = src.match(/(^|[^\p{L}\p{N}_.@])@[\p{L}\p{N}]/u);
+        if (!m) return undefined;
+        return m.index + m[1].length;
+      },
+      tokenizer(src) {
+        const m = /^@([\p{L}\p{N}_.-]{2,40})/u.exec(src);
+        if (!m) return undefined;
+        const word = m[1].replace(/[.-]+$/, '');
+        const u = mentioned(word);
+        if (!u) return undefined;
+        return { type: 'mention', raw: '@' + word, name: u.name, mine: u.id === getState().session?.user?.id };
+      },
+      renderer(t) {
+        const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+        return `<span class="mention${t.mine ? ' me' : ''}" title="${esc(t.name)}">${esc(t.raw)}</span>`;
       },
     },
   ],

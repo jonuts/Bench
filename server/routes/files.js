@@ -75,7 +75,7 @@ export default function (route) {
     const db = c.env.DB;
     const scope = c.url.searchParams.get('scope') || 'all';
     const before = id(c.url.searchParams.get('before'));
-    const where = [`f.workspace_id = ${Number(c.ws.id)}`, `f.content_type LIKE 'image/%'`];
+    const where = [`f.workspace_id = ${Number(c.ws.id)}`, scope === 'documents' ? `f.content_type NOT LIKE 'image/%'` : `f.content_type LIKE 'image/%'`];
     if (scope === 'unfiled') where.push('f.parent_type IS NULL');
     if (scope === 'tickets') where.push(`f.parent_type = 'ticket'`);
     if (scope === 'specs') where.push(`f.parent_type IN ('spec', 'demo')`);

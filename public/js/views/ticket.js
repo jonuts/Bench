@@ -2,14 +2,16 @@
 
 import { html, useEffect, useRef, useState } from 'preact';
 import { del, get, makeThumbFor, patch, post } from '../api.js';
-import { KINDS, PRIORITIES, STATUSES, dueInfo, kindOf } from '../format.js';
+import { KINDS, PRIORITIES, STATUSES, dueInfo, isClosed, kindOf, shortDate } from '../format.js';
 import {
-  getState, go, me, pref, refreshViews, setPref, settings, switchWorkspace, ticketsUrl, useStore, workspace,
+  getState, go, me, pref, refreshTemplates, refreshViews, setPref, setState, settings, switchWorkspace, ticketsUrl, useStore, workspace,
 } from '../store.js';
 import {
-  Composer, Dial, DropVeil, ErrorNote, FileThumb, Icon, Loading, Markdown, MemberOptions, MilestoneOptions,
-  SpecOptions, Thread, Time, nameOf, toast, toggleTask, uploadAll, useAsync, useDropFiles, useMarkup, usePasteImages,
+  Avatar, Composer, Dial, DropVeil, ErrorNote, FileThumb, Icon, Loading, Markdown, MemberOptions, MentionArea,
+  MilestoneOptions, REPEATS, SpecOptions, Thread, Time, nameOf, repeatLabel, toast, toggleTask, uploadAll, useAsync, useDropFiles,
+  useMarkup, usePasteImages,
 } from '../ui.js';
+import { quickFields } from './tickets.js';
 
 function autosize(el) {
   if (!el) return;
@@ -63,6 +65,11 @@ function TitleField({ value, onSave }) {
 function Description({ value, onSave }) {
   const [editing, setEditing] = useState(false);
   const [v, setV] = useState(value);
+  useEffect(() => {
+    const f = () => { setV(value); setEditing(true); };
+    addEventListener('bench:edit-description', f);
+    return () => removeEventListener('bench:edit-description', f);
+  }, [value]);
   const save = async () => {
     await onSave(v);
     setEditing(false);
@@ -75,11 +82,11 @@ function Description({ value, onSave }) {
     </section>`;
   }
   return html`<section class="desc editing">
-    <textarea dir="auto" rows="8" value=${v} autoFocus onInput=${(e) => setV(e.target.value)}
-      onKeyDown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') setEditing(false); }}></textarea>
+    <${MentionArea} rows="8" value=${v} autoFocus onValue=${setV}
+      onKeyDown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); if (e.key === 'Escape') setEditing(false); }} />
     <div class="row gap"><button class="btn primary small" onClick=${save}>Save description</button>
       <button class="btn ghost small" onClick=${() => setEditing(false)}>Cancel</button>
-      <span class="muted small">Markdown works. “- [ ] step” makes a checklist; #12 links a ticket.</span></div>
+      <span class="muted small">Markdown works. “- [ ] step” makes a checklist; #12 links a ticket; @name mentions someone.</span></div>
   </section>`;
 }
 
@@ -103,6 +110,201 @@ function UrlField({ value, onSave }) {
       onBlur=${() => { if (v.trim() !== value) onSave(v.trim()); }} onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); }} />
     ${value && /^https?:/.test(value) && html`<a class="icon-btn" href=${value} target="_blank" rel="noopener" title="Open page"><${Icon} name="external-link" size=${14} /></a>`}
   </div>`;
+}
+
+function Subtasks({ t, subtasks, onChanged }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const add = async () => {
+    const body = quickFields(text.trim(), { status: 'todo', kind: 'task', parent_number: t.number });
+    if (!body.title) return;
+    setBusy(true);
+    try {
+      await post('/tickets', body);
+      setText('');
+      onChanged();
+      refreshViews();
+    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  const toggle = async (s) => {
+    try {
+      const r = await patch(`/tickets/${s.number}`, { status: isClosed(s.status) ? 'todo' : 'done' });
+      if (r.next) toast(`Repeats: the next one is #${r.next.number}`);
+      onChanged();
+      refreshViews();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const done = subtasks.filter((x) => isClosed(x.status)).length;
+  return html`<section class="block">
+    <header class="block-head"><h2>Subtasks</h2>
+      ${subtasks.length ? html`<span class="progress"><span class="bar"><span style=${{ width: Math.round((done / subtasks.length) * 100) + '%' }}></span></span>
+        <span class="small">${done}/${subtasks.length}</span></span>` : null}</header>
+    <div class="subtasks">
+      ${subtasks.map((x) => html`<div class=${'subtask' + (isClosed(x.status) ? ' closed' : '')} key=${x.number}>
+        <button class="subtask-check" onClick=${() => toggle(x)} title=${isClosed(x.status) ? 'Reopen' : 'Mark done'}
+          aria-label=${`${isClosed(x.status) ? 'Reopen' : 'Mark done'} #${x.number}`}><${Dial} status=${x.status} /></button>
+        <a href=${'#/t/' + x.number}><span class="trow-num">${x.number}</span> <span dir="auto">${x.title}</span></a>
+        <span class="grow"></span>
+        ${x.due_date && html`<span class="due">${shortDate(x.due_date)}</span>`}
+        <${Avatar} id=${x.assignee_id} size=${20} showEmpty=${false} />
+      </div>`)}
+      <div class="quick-add compact-line">
+        <${Icon} name="plus" size=${15} />
+        <input dir="auto" placeholder="Add a subtask and press Enter" value=${text} disabled=${busy}
+          onInput=${(e) => setText(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Enter') add(); }} />
+      </div>
+    </div>
+  </section>`;
+}
+
+const LINK_CHOICES = [
+  ['blocked_by', 'Blocked by'],
+  ['blocks', 'Blocks'],
+  ['relates', 'Related to'],
+  ['duplicates', 'Duplicate of'],
+];
+
+function linkLabel(l) {
+  if (l.kind === 'blocks') return l.dir === 'out' ? 'Blocks' : 'Blocked by';
+  if (l.kind === 'duplicates') return l.dir === 'out' ? 'Duplicate of' : 'Duplicated by';
+  return 'Related to';
+}
+
+function Links({ t, links, onChanged }) {
+  const [adding, setAdding] = useState(false);
+  const [kind, setKind] = useState('blocked_by');
+  const [num, setNum] = useState('');
+  const [matches, setMatches] = useState([]);
+  useEffect(() => {
+    const q = num.trim().replace(/^#/, '');
+    if (!q || /^\d+$/.test(q)) { setMatches([]); return undefined; }
+    const timer = setTimeout(() => get('/tickets?q=' + encodeURIComponent(q)).then((r) => setMatches(r.tickets.filter((x) => x.number !== t.number).slice(0, 6)), () => {}), 200);
+    return () => clearTimeout(timer);
+  }, [num]);
+  const add = async (n) => {
+    const number = Number(String(n).replace('#', ''));
+    if (!number) { toast('Type a ticket number, like 12', 'error'); return; }
+    if (kind === 'duplicates' && !confirm(`Mark #${t.number} as a duplicate of #${number}? This closes #${t.number} as “Won’t do”.`)) return;
+    try {
+      await post(`/tickets/${t.number}/links`, { kind, number });
+      setNum('');
+      setMatches([]);
+      setAdding(false);
+      onChanged();
+      refreshViews();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const remove = async (l) => {
+    try { await del(`/links/${l.id}`); onChanged(); refreshViews(); } catch (e) { toast(e.message, 'error'); }
+  };
+  const groups = {};
+  for (const l of links) (groups[linkLabel(l)] ||= []).push(l);
+  if (!links.length && !adding) {
+    return html`<p class="links-empty"><button class="link-btn small" onClick=${() => setAdding(true)}><${Icon} name="link-2" size=${13} /> Link another ticket (blocks, blocked by, related, duplicate)</button></p>`;
+  }
+  return html`<section class="block">
+    <header class="block-head"><h2>Links</h2><span class="grow"></span>
+      ${!adding && html`<button class="btn ghost small" onClick=${() => setAdding(true)}><${Icon} name="plus" size=${14} /> Link</button>`}</header>
+    ${Object.entries(groups).map(([label, items]) => html`<div class="link-group" key=${label}>
+      <span class="link-kind">${label}</span>
+      <ul>${items.map((l) => html`<li key=${l.id} class=${isClosed(l.status) ? 'closed' : ''}>
+        <${Dial} status=${l.status} size=${14} /><a href=${'#/t/' + l.number}><span class="trow-num">${l.number}</span> <span dir="auto">${l.title}</span></a>
+        ${label === 'Blocked by' && !isClosed(l.status) ? html`<span class="chip blocked">open</span>` : null}
+        <button class="icon-btn" title="Remove link" onClick=${() => remove(l)}><${Icon} name="unlink" size=${14} /></button></li>`)}</ul>
+    </div>`)}
+    ${adding && html`<form class="link-form" onSubmit=${(e) => { e.preventDefault(); add(num); }}>
+      <select value=${kind} onChange=${(e) => setKind(e.target.value)} aria-label="Link type">
+        ${LINK_CHOICES.map(([id, label]) => html`<option value=${id}>${label}</option>`)}</select>
+      <span class="link-search">
+        <input autoFocus placeholder="#12 or search titles" value=${num} onInput=${(e) => setNum(e.target.value)}
+          onKeyDown=${(e) => { if (e.key === 'Escape') setAdding(false); }} />
+        ${matches.length ? html`<ul class="mention-menu">${matches.map((m) => html`<li key=${m.number} onMouseDown=${(e) => { e.preventDefault(); add(m.number); }}>
+          <${Dial} status=${m.status} size=${13} /><span class="trow-num">${m.number}</span><span dir="auto">${m.title}</span></li>`)}</ul>` : null}
+      </span>
+      <button class="btn small primary">Link</button>
+      <button type="button" class="btn small ghost" onClick=${() => setAdding(false)}>Cancel</button>
+    </form>`}
+  </section>`;
+}
+
+function Development({ refs }) {
+  if (!refs.length) return null;
+  return html`<section class="block">
+    <header class="block-head"><h2>GitHub</h2></header>
+    <ul class="dev-list">
+      ${refs.map((r) => html`<li key=${r.id}>
+        <${Icon} name=${r.kind === 'commit' ? 'git-commit-horizontal' : r.state === 'merged' ? 'git-merge' : 'git-pull-request'} size=${15} />
+        <a href=${r.url} target="_blank" rel="noopener">${r.kind === 'commit' ? html`<code>${r.ref}</code>` : `#${r.ref}`}</a>
+        <span class="dev-title" dir="auto">${r.title}</span>
+        ${r.kind === 'pr' ? html`<span class=${'pr-state ' + r.state}>${r.state}</span>` : r.state ? html`<span class="muted small">${r.state}</span>` : null}
+        ${r.author && html`<span class="muted small">${r.author}</span>`}
+      </li>`)}
+    </ul>
+  </section>`;
+}
+
+function ParentField({ t, parent, onSave }) {
+  const [editing, setEditing] = useState(false);
+  const [v, setV] = useState('');
+  if (!editing) {
+    return html`<div class="parent-field">
+      ${parent ? html`<a href=${'#/t/' + parent.number} title=${parent.title}>#${parent.number} <span dir="auto">${parent.title}</span></a>` : html`<span class="muted">None</span>`}
+      <button class="link-btn small" onClick=${() => { setV(parent ? String(parent.number) : ''); setEditing(true); }}>${parent ? 'Change' : 'Set'}</button>
+    </div>`;
+  }
+  const commit = () => { setEditing(false); const n = v.replace('#', '').trim(); if (String(parent?.number || '') !== n) onSave(n ? Number(n) : null); };
+  return html`<input class="prop-input" autoFocus inputmode="numeric" placeholder="#12, empty for none" value=${v}
+    onInput=${(e) => setV(e.target.value)} onBlur=${commit}
+    onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { setEditing(false); } }} />`;
+}
+
+function MoreMenu({ t, onRemove }) {
+  const st = useStore();
+  const [open, setOpen] = useState(false);
+  const others = (st.session.workspaces || []).filter((w) => w.id !== workspace()?.id);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (e) => { if (!e.target.closest('.more-menu')) setOpen(false); };
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, [open]);
+  const move = async (w) => {
+    setOpen(false);
+    if (!confirm(`Move #${t.number} to ${w.name}? It gets a new number there. Milestone, spec, subtasks and links are dropped; comments and files go with it.`)) return;
+    try {
+      const r = await post(`/tickets/${t.number}/move`, { workspace_id: w.id });
+      refreshViews();
+      toast(`Moved to ${w.name} as #${r.number}`);
+      await switchWorkspace(w.id, { stay: true });
+      go(`/t/${r.number}`);
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const saveTemplate = async () => {
+    setOpen(false);
+    const name = prompt('Template name', t.title.slice(0, 60));
+    if (!name || !name.trim()) return;
+    try {
+      await post('/templates', { name: name.trim(), kind: t.kind, title: '', body: t.body, tags: t.tags, priority: t.priority });
+      refreshTemplates();
+      toast(`Saved “${name.trim()}”. It’s on the New ticket form.`);
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const copyLink = () => {
+    setOpen(false);
+    const url = `${location.origin}/#/t/${t.number}?ws=${workspace()?.id}`;
+    navigator.clipboard?.writeText(url).then(() => toast('Link copied'), () => prompt('Copy this link', url));
+  };
+  return html`<span class="menu-wrap more-menu">
+    <button class="btn ghost small" onClick=${() => setOpen(!open)} aria-expanded=${open}><${Icon} name="ellipsis" size=${15} /> More</button>
+    ${open && html`<div class="menu up" role="menu">
+      <button role="menuitem" onClick=${copyLink}><${Icon} name="link" size=${15} /> Copy link</button>
+      <button role="menuitem" onClick=${() => { setOpen(false); go(`/new?parent=${t.number}`); }}><${Icon} name="corner-down-right" size=${15} /> New subtask (full form)</button>
+      <button role="menuitem" onClick=${saveTemplate}><${Icon} name="layout-template" size=${15} /> Save as template</button>
+      ${others.map((w) => html`<button role="menuitem" key=${w.id} onClick=${() => move(w)}><${Icon} name="arrow-right-left" size=${15} /> Move to <span dir="auto">${w.name}</span></button>`)}
+      <div class="menu-sep"></div>
+      <button role="menuitem" class="danger" onClick=${() => { setOpen(false); onRemove(); }}><${Icon} name="trash-2" size=${15} /> Delete ticket</button>
+    </div>`}
+  </span>`;
 }
 
 export function TicketPage({ id }) {
@@ -132,21 +334,45 @@ export function TicketPage({ id }) {
     if (!data) return;
     document.title = `#${data.ticket.number} ${data.ticket.title} · Bench`;
   }, [data]);
+  // Opening a ticket clears its inbox items.
+  useEffect(() => {
+    if (!data || !getState().pulse.inbox) return;
+    post('/inbox/read', { target_type: 'ticket', target_id: data.ticket.id })
+      .then(() => setState((s) => ({ pulse: { ...s.pulse, inbox: Math.max(0, s.pulse.inbox - 1) } })), () => {});
+  }, [data?.ticket.id]);
+  const keysRef = useRef({});
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || markupOpen) return;
+      if (e.target.closest('input, textarea, select, [contenteditable], .modal, .markup')) return;
+      const k = keysRef.current;
+      if (!k.ticket) return;
+      if (e.key === 'a') { e.preventDefault(); k.update({ assignee_id: me().id }); toast('Assigned to you'); }
+      else if (e.key === 'd') { e.preventDefault(); k.update({ status: 'done' }); }
+      else if (e.key === 'r') { e.preventDefault(); document.getElementById('composer-ticket')?.focus(); }
+      else if (e.key === 'e') { e.preventDefault(); dispatchEvent(new Event('bench:edit-description')); }
+      else if (e.key === 'u') { e.preventDefault(); go(sessionStorage.getItem('bench:lastList') || ticketsUrl('status:open')); }
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [markupOpen]);
 
   if (error) return html`<div class="page"><${ErrorNote} error=${error} retry=${reload} /><p><a href="#/tickets">Back to tickets</a></p></div>`;
   if (loading && !data) return html`<div class="page"><${Loading} /></div>`;
-  const { ticket: t, timeline, files } = data;
+  const { ticket: t, timeline, files, subtasks = [], links = [], refs = [], parent } = data;
 
   const update = async (fields) => {
     try {
       const r = await patch(`/tickets/${t.number}`, fields);
       setData((d) => ({ ...d, ticket: r.ticket }));
+      if (r.next) toast(`Repeats: the next one is #${r.next.number}${fields.status ? '' : ''}`);
       reload();
       refreshViews();
     } catch (e) {
       toast(e.message, 'error');
     }
   };
+  keysRef.current = { ticket: t, update };
   const remove = async () => {
     if (!confirm(`Delete #${t.number}? Its comments and screens are deleted too. This can’t be undone.`)) return;
     try {
@@ -158,6 +384,7 @@ export function TicketPage({ id }) {
   };
 
   const topFiles = files.filter((f) => !f.comment_id);
+  const blockers = links.filter((l) => l.kind === 'blocks' && l.dir === 'in' && !isClosed(l.status));
   const due = dueInfo(t.due_date, t.status);
   const spec = st.specs.find((s) => s.id === t.spec_id);
   const back = sessionStorage.getItem('bench:lastList') || ticketsUrl('status:open');
@@ -170,20 +397,27 @@ export function TicketPage({ id }) {
         <span class="ticket-num">#${t.number}</span>
         <span class="kind-label"><${Icon} name=${kindOf(t.kind).icon} size=${14} /> ${kindOf(t.kind).label}</span>
         ${due && html`<span class=${'due' + (due.overdue ? ' overdue' : '')}>${due.overdue ? 'Overdue, ' + due.label.toLowerCase() : due.label}</span>`}
+        ${t.repeat && html`<span class="chip" title="Closing it makes the next one"><${Icon} name="repeat" size=${12} /> ${repeatLabel(t.repeat)}</span>`}
+        ${blockers.length ? html`<span class="chip blocked"><${Icon} name="ban" size=${12} /> Blocked by ${blockers.map((b) => '#' + b.number).join(', ')}</span>` : null}
       </div>
+      ${parent && html`<a class="parent-link" href=${'#/t/' + parent.number}><${Icon} name="corner-down-right" size=${13} /> Subtask of #${parent.number} <span dir="auto">${parent.title}</span></a>`}
       <${TitleField} value=${t.title} onSave=${(title) => update({ title })} />
     </header>
     <div class="ticket-grid">
       <div class="ticket-main">
         <${Description} value=${t.body} onSave=${(body) => update({ body })} />
 
+        <${Subtasks} t=${t} subtasks=${subtasks} onChanged=${reload} />
+        <${Links} t=${t} links=${links} onChanged=${reload} />
+        <${Development} refs=${refs} />
+
         <section class="block">
           <header class="block-head">
-            <h2>Screens</h2>
+            <h2>Screens & files</h2>
             <span class="grow"></span>
             <${CaptureButton} url=${t.page_url} onCaptured=${async (f) => { await patch(`/files/${f.id}`, { parent_type: 'ticket', parent_id: t.id }); reload(); }} />
             <button class="btn ghost small" onClick=${() => pickRef.current.click()}><${Icon} name="upload" size=${14} /> Add</button>
-            <input ref=${pickRef} type="file" accept="image/*,application/pdf,video/*" multiple hidden onChange=${(e) => { addScreens([...e.target.files]); e.target.value = ''; }} />
+            <input ref=${pickRef} type="file" multiple hidden onChange=${(e) => { addScreens([...e.target.files]); e.target.value = ''; }} />
           </header>
           ${topFiles.length || uploading ? html`<div class="thumbs">
               ${topFiles.map((f) => html`<${FileThumb} key=${f.id} file=${f} notes onOpen=${openMarkup} />`)}
@@ -191,7 +425,7 @@ export function TicketPage({ id }) {
             </div>`
             : html`<button class="dropzone" onClick=${() => pickRef.current.click()}>
                 <${Icon} name="image" size=${20} />
-                <span>Paste a screenshot (Ctrl/⌘ V), drop images here, or choose files</span>
+                <span>Paste a screenshot (Ctrl/⌘ V), drop images or any file here, or choose files</span>
               </button>`}
         </section>
 
@@ -200,6 +434,7 @@ export function TicketPage({ id }) {
           <${Thread} items=${timeline} files=${files} onChanged=${reload} onOpenFile=${openMarkup}
             opener=${{ user_id: t.created_by, at: t.created_at, text: 'opened this ticket' }} />
           <${Composer} parentType="ticket" parentId=${t.id} status=${t.status} onPosted=${() => { reload(); refreshViews(); }} />
+          <p class="muted small key-hint hide-sm">Keys: <kbd>R</kbd> reply · <kbd>E</kbd> edit description · <kbd>A</kbd> assign to me · <kbd>D</kbd> done · <kbd>U</kbd> back · <kbd>?</kbd> all shortcuts</p>
         </section>
       </div>
 
@@ -240,12 +475,18 @@ export function TicketPage({ id }) {
         <${Prop} label="Due">
           <input class="prop-input" type="date" value=${t.due_date || ''} onChange=${(e) => update({ due_date: e.target.value || null })} />
         <//>
+        <${Prop} label="Repeat">
+          <select class="prop-select" value=${t.repeat || ''} onChange=${(e) => update({ repeat: e.target.value })}>
+            ${REPEATS.map((r) => html`<option value=${r.id}>${r.label}</option>`)}
+          </select>
+        <//>
+        <${Prop} label="Parent"><${ParentField} t=${t} parent=${parent} onSave=${(n) => update({ parent_number: n })} /><//>
         <${Prop} label="Tags"><${TagsField} value=${t.tags} onSave=${(tags) => update({ tags })} /><//>
         <${Prop} label="Page"><${UrlField} value=${t.page_url} onSave=${(page_url) => update({ page_url })} /><//>
         <div class="props-foot">
           <p class="muted small">Opened by ${nameOf(t.created_by)} <${Time} iso=${t.created_at} /></p>
           ${t.updated_by && t.updated_at !== t.created_at && html`<p class="muted small">Last change by ${nameOf(t.updated_by)} <${Time} iso=${t.updated_at} /></p>`}
-          <button class="btn ghost danger small" onClick=${remove}><${Icon} name="trash-2" size=${14} /> Delete ticket</button>
+          <${MoreMenu} t=${t} onRemove=${remove} />
         </div>
       </aside>
     </div>
@@ -257,7 +498,9 @@ export function TicketPage({ id }) {
 
 export function NewTicketPage({ route }) {
   const q = route.query;
-  useStore();
+  const st = useStore();
+  useEffect(() => { if (!st.templates) refreshTemplates().catch(() => {}); }, [st.templates, st.session.workspace?.id]);
+  const [tpl, setTpl] = useState(null);
   const blank = () => ({
     kind: q.get('kind') || pref('lastKind', 'feedback'),
     title: q.get('title') || '',
@@ -269,7 +512,9 @@ export function NewTicketPage({ route }) {
     milestone_id: q.get('milestone') || '',
     spec_id: q.get('spec') || '',
     tags: q.get('tags') || '',
-    due_date: '',
+    due_date: q.get('due') || '',
+    repeat: '',
+    parent_number: q.get('parent') || '',
   });
   const [f, setF] = useState(blank);
   const [files, setFiles] = useState([]);
@@ -311,6 +556,7 @@ export function NewTicketPage({ route }) {
         milestone_id: f.milestone_id ? Number(f.milestone_id) : null,
         spec_id: f.spec_id ? Number(f.spec_id) : null,
         due_date: f.due_date || null,
+        parent_number: f.parent_number ? Number(String(f.parent_number).replace('#', '')) : null,
         file_ids: files.map((x) => x.id),
       };
       const r = await post('/tickets', body);
@@ -318,7 +564,7 @@ export function NewTicketPage({ route }) {
       refreshViews();
       if (another) {
         toast(`Created #${r.ticket.number}. Ready for the next one.`);
-        setF((x) => ({ ...x, title: '', body: '', tags: x.tags, due_date: '' }));
+        setF((x) => ({ ...x, title: '', body: tpl ? tpl.body : '', tags: x.tags, due_date: '' }));
         setFiles([]);
         titleRef.current?.focus();
       } else {
@@ -334,8 +580,19 @@ export function NewTicketPage({ route }) {
   return html`<div class="page new-page">
     <${DropVeil} show=${dropping} />
     <a class="back" href=${'#' + (sessionStorage.getItem('bench:lastList') || ticketsUrl('status:open'))}><${Icon} name="chevron-left" size=${15} /> Tickets</a>
-    <h1>New ticket</h1>
+    <h1>${f.parent_number ? `New subtask of #${String(f.parent_number).replace('#', '')}` : 'New ticket'}</h1>
     <form class="form" onSubmit=${(e) => { e.preventDefault(); submit(false); }}>
+      ${st.templates?.length ? html`<div class="templates-row" role="group" aria-label="Templates">
+        <span class="field-label">Start from</span>
+        ${st.templates.map((x) => html`<button type="button" key=${x.id} class=${'chip-btn' + (tpl?.id === x.id ? ' on' : '')} onClick=${() => {
+          if (tpl?.id === x.id) { setTpl(null); return; }
+          if (f.body.trim() && f.body !== tpl?.body && !confirm('Replace the description with this template?')) return;
+          setTpl(x);
+          setF((cur) => ({ ...cur, kind: x.kind, priority: x.priority, body: x.body,
+            tags: [cur.tags, x.tags].filter(Boolean).join(' '), title: cur.title || x.title }));
+        }}><${Icon} name="layout-template" size=${13} /> ${x.name}</button>`)}
+        <a class="link-btn small" href="#/settings?s=templates">Edit templates</a>
+      </div>` : null}
       <div class="seg kind-seg" role="radiogroup" aria-label="Kind">
         ${KINDS.map((k) => html`<button type="button" role="radio" aria-checked=${f.kind === k.id} class=${f.kind === k.id ? 'on' : ''}
           onClick=${() => setF((x) => ({ ...x, kind: k.id }))}><${Icon} name=${k.icon} size=${15} /> ${k.label}</button>`)}
@@ -353,7 +610,7 @@ export function NewTicketPage({ route }) {
         </span>
       </label>
       <div class="field">
-        <span class="field-label">Screens</span>
+        <span class="field-label">Screens & files</span>
         ${files.length || uploading ? html`<div class="thumbs">
             ${files.map((x) => html`<${FileThumb} key=${x.id} file=${x} notes onOpen=${openMarkup}
               onRemove=${(rm) => { setFiles((fs) => fs.filter((y) => y.id !== rm.id)); del(`/files/${rm.id}`).catch(() => {}); }} />`)}
@@ -365,12 +622,12 @@ export function NewTicketPage({ route }) {
               <${Icon} name="image" size=${20} />
               <span>Paste a screenshot (Ctrl/⌘ V), drop images, or choose files</span>
             </button>`}
-        <input ref=${pickRef} type="file" accept="image/*,application/pdf,video/*" multiple hidden onChange=${(e) => { add([...e.target.files]); e.target.value = ''; }} />
+        <input ref=${pickRef} type="file" multiple hidden onChange=${(e) => { add([...e.target.files]); e.target.value = ''; }} />
       </div>
       <label class="field">
         <span class="field-label">Description</span>
-        <textarea dir="auto" rows="6" value=${f.body} onInput=${set('body')}
-          placeholder="Details, steps to see it, what you expected. Markdown works."></textarea>
+        <${MentionArea} rows="6" value=${f.body} onValue=${(v) => setF((x) => ({ ...x, body: v }))}
+          placeholder="Details, steps to see it, what you expected. Markdown works; @name mentions someone." />
       </label>
       <div class="field-grid">
         <label class="field"><span class="field-label">Assignee</span>
@@ -385,6 +642,10 @@ export function NewTicketPage({ route }) {
           <select value=${f.spec_id} onChange=${set('spec_id')}><${SpecOptions} /></select></label>
         <label class="field"><span class="field-label">Due</span>
           <input type="date" value=${f.due_date} onInput=${set('due_date')} /></label>
+        <label class="field"><span class="field-label">Repeat</span>
+          <select value=${f.repeat} onChange=${set('repeat')}>${REPEATS.map((r) => html`<option value=${r.id}>${r.label}</option>`)}</select></label>
+        <label class="field"><span class="field-label">Subtask of</span>
+          <input inputmode="numeric" value=${f.parent_number} onInput=${set('parent_number')} placeholder="#12 (optional)" /></label>
         <label class="field span-2"><span class="field-label">Tags</span>
           <input dir="auto" value=${f.tags} onInput=${set('tags')} placeholder="search brands mobile" /></label>
       </div>
