@@ -220,6 +220,43 @@ function Tokens() {
   </div>`;
 }
 
+// ---------- Claude ----------
+
+function Claude() {
+  const [list, setList] = useState(null);
+  const load = () => get('/connections').then((r) => setList(r.connections), () => {});
+  useEffect(() => { load(); }, []);
+  const url = `${location.origin}/mcp`;
+  const disconnect = async (g) => {
+    if (!confirm(`Disconnect ${g.client_name}? It loses access to Bench straight away.`)) return;
+    await del(`/connections/${g.id}`);
+    load();
+    toast('Disconnected');
+  };
+  return html`<div class="form">
+    <div class="claude-url"><span class="field-label">Connector URL</span>
+      <div class="link-box"><input readonly value=${url} onFocus=${(e) => e.target.select()} />
+        <button class="btn small" onClick=${() => copyText(url, 'URL copied')}><${Icon} name="copy" size=${14} /> Copy</button></div></div>
+    <details class="howto" open=${list && !list.length}>
+      <summary>Set it up in Claude</summary>
+      <ol class="small">
+        <li>In Claude (web or desktop), open <strong>Settings → Connectors</strong> and choose <strong>Add custom connector</strong>.</li>
+        <li>Name it <strong>Bench</strong>, paste the URL above, and add it.</li>
+        <li>Click <strong>Connect</strong>. Sign in to Bench if asked, and choose <strong>Allow</strong>.</li>
+        <li>That’s it: it works in Claude on your phone and in Claude Code too. Try “What’s on my plate in Bench?”</li>
+      </ol>
+      <p class="small">Claude Code on its own: <code>claude mcp add --transport http bench ${url}</code>, then run <code>/mcp</code> in Claude Code to sign in.</p>
+      <p class="small muted">Claude acts as you: tickets it creates or changes show your name in the activity feed. It can’t change your password, settings or members.</p>
+    </details>
+    ${list?.length ? html`<h3 class="sub-h">Connected</h3><ul class="plain-list">${list.map((g) => html`<li key=${g.id}>
+      <${Icon} name="plug" size=${15} /><strong>${g.client_name}</strong>
+      <span class="muted small">connected ${fullDate(g.created_at)}${g.active_at ? `, last used ${fullDate(g.active_at)}` : ''}</span>
+      <span class="grow"></span>
+      <button class="btn ghost small danger" onClick=${() => disconnect(g)}>Disconnect</button>
+    </li>`)}</ul>` : null}
+  </div>`;
+}
+
 // ---------- import ----------
 
 // Small CSV reader: quoted fields, commas and newlines inside quotes.
@@ -448,6 +485,10 @@ export function SettingsPage({ route }) {
 
     <${Section} id="templates" title="Ticket templates" lead=${`Starting points on the New ticket form in ${s.workspace_name}. A ticket’s “More” menu can save it as a template too.`}>
       <${Templates} />
+    <//>
+
+    <${Section} id="claude" title="Claude and other apps" lead="Connect Bench to Claude so you can ask about your tickets, and let Claude create, update and comment on them, including from Claude Code while it works on your code.">
+      <${Claude} />
     <//>
 
     <${Section} id="github" title="GitHub" lead=${`Link commits and pull requests to tickets in ${s.workspace_name}.`}>

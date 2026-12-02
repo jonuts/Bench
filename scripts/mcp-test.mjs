@@ -1,0 +1,150 @@
+// End-to-end test of the Claude connector: OAuth sign-in like Claude does it, then every tool through the official MCP client.
+// Run after scripts/smoke-test.mjs against `wrangler pages dev` (needs: npm i -D @modelcontextprotocol/sdk).
+import crypto from 'node:crypto';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
+const BASE = process.env.BASE || 'http://localhost:8788';
+let fails = 0;
+const ok = (c, m) => { if (!c) fails++; console.log(c ? 'ok  ' : 'FAIL', m); };
+const b64u = (b) => Buffer.from(b).toString('base64url');
+
+// discovery
+const prm = await (await fetch(BASE + '/.well-known/oauth-protected-resource/mcp')).json();
+ok(prm.resource === BASE + '/mcp' && prm.authorization_servers[0] === BASE, 'protected resource metadata');
+const asm = await (await fetch(BASE + '/.well-known/oauth-authorization-server')).json();
+ok(asm.code_challenge_methods_supported.includes('S256') && asm.registration_endpoint, 'auth server metadata');
+
+// dynamic registration
+const reg = await (await fetch(asm.registration_endpoint, { method: 'POST', headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ client_name: 'Claude', redirect_uris: ['https://claude.ai/api/mcp/auth_callback'], token_endpoint_auth_method: 'none' }) })).json();
+ok(reg.client_id && !reg.client_secret, 'registered public client ' + reg.client_id);
+const bad = await fetch(asm.registration_endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ redirect_uris: ['http://evil.com/cb'] }) });
+ok(bad.status === 400, 'non-https redirect refused');
+
+// authorize: not signed in → login form
+const verifier = b64u(crypto.randomBytes(32));
+const challenge = b64u(crypto.createHash('sha256').update(verifier).digest());
+const params = { response_type: 'code', client_id: reg.client_id, redirect_uri: 'https://claude.ai/api/mcp/auth_callback', code_challenge: challenge, code_challenge_method: 'S256', state: 'xyz', scope: 'bench', resource: BASE + '/mcp' };
+let res = await fetch(asm.authorization_endpoint + '?' + new URLSearchParams(params), { redirect: 'manual' });
+let html = await res.text();
+ok(res.status === 200 && html.includes('Sign in to connect Claude'), 'login page shown');
+ok(res.headers.get('x-frame-options') === 'DENY', 'not frameable');
+let cookies = res.headers.getSetCookie().map((c) => c.split(';')[0]);
+const csrf = () => html.match(/name="csrf" value="([^"]+)"/)[1];
+// wrong redirect is an error page, not a redirect
+const evil = await fetch(asm.authorization_endpoint + '?' + new URLSearchParams({ ...params, redirect_uri: 'https://evil.example/cb' }), { redirect: 'manual' });
+ok(evil.status === 200 && (await evil.text()).includes('return address'), 'unknown redirect_uri refused without redirecting');
+// missing csrf
+res = await fetch(asm.authorization_endpoint, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookies.join('; ') }, body: new URLSearchParams({ ...params, action: 'allow', csrf: 'nope' }) });
+ok((await res.text()).includes('expired'), 'bad csrf refused');
+// wrong password
+res = await fetch(asm.authorization_endpoint, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookies.join('; ') }, body: new URLSearchParams({ ...params, action: 'login', csrf: csrf(), email: 'jonah@example.com', password: 'wrong-pass' }) });
+html = await res.text();
+ok(html.includes('don’t match'), 'wrong password message');
+cookies = res.headers.getSetCookie().map((c) => c.split(';')[0]);
+// sign in
+res = await fetch(asm.authorization_endpoint, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookies.join('; ') }, body: new URLSearchParams({ ...params, action: 'login', csrf: csrf(), email: 'jonah@example.com', password: 'password123' }) });
+html = await res.text();
+ok(html.includes('Connect Claude to Bench?') && html.includes('Jonah Test'), 'consent page after login');
+cookies = res.headers.getSetCookie().map((c) => c.split(';')[0]);
+// allow
+res = await fetch(asm.authorization_endpoint, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookies.join('; ') }, body: new URLSearchParams({ ...params, action: 'allow', csrf: csrf() }) });
+const loc = new URL(res.headers.get('location'));
+ok(res.status === 302 && loc.origin + loc.pathname === 'https://claude.ai/api/mcp/auth_callback' && loc.searchParams.get('state') === 'xyz', 'redirected back with code');
+const code = loc.searchParams.get('code');
+// token: wrong verifier
+let tr = await fetch(asm.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: reg.client_id, redirect_uri: params.redirect_uri, code_verifier: b64u(crypto.randomBytes(32)) }) });
+ok(tr.status === 400, 'wrong PKCE verifier refused (and burns the code)');
+// need a new code since that one was consumed
+res = await fetch(asm.authorization_endpoint + '?' + new URLSearchParams(params), { redirect: 'manual', headers: { cookie: cookies.join('; ') } });
+html = await res.text();
+ok(html.includes('Connect Claude to Bench?'), 'already signed in → straight to consent');
+cookies = [...cookies.filter((c) => !c.startsWith('bench_oauth=')), ...res.headers.getSetCookie().map((c) => c.split(';')[0])];
+res = await fetch(asm.authorization_endpoint, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookies.join('; ') }, body: new URLSearchParams({ ...params, action: 'allow', csrf: csrf() }) });
+const code2 = new URL(res.headers.get('location')).searchParams.get('code');
+tr = await fetch(asm.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: code2, client_id: reg.client_id, redirect_uri: params.redirect_uri, code_verifier: verifier }) });
+const tokens = await tr.json();
+ok(tr.status === 200 && tokens.access_token && tokens.refresh_token && tokens.expires_in > 0, 'tokens issued');
+const reuse = await fetch(asm.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'authorization_code', code: code2, client_id: reg.client_id, code_verifier: verifier }) });
+ok(reuse.status === 400, 'code can’t be reused');
+
+// MCP via the official SDK
+const client = new Client({ name: 'e2e', version: '1.0.0' });
+const transport = new StreamableHTTPClientTransport(new URL(BASE + '/mcp'), { requestInit: { headers: { authorization: 'Bearer ' + tokens.access_token } } });
+await client.connect(transport);
+ok(client.getServerVersion()?.name === 'bench', 'MCP initialize');
+ok(/Bench is a small project tracker/.test(client.getInstructions() || ''), 'server instructions');
+const { tools } = await client.listTools();
+ok(tools.length === 13, 'tools listed: ' + tools.map((t) => t.name).join(', '));
+const call = async (name, args = {}) => {
+  const r = await client.callTool({ name, arguments: args });
+  return { text: r.content.map((c) => c.text).join('\n'), err: r.isError };
+};
+let r = await call('list_workspaces');
+ok(/Lug to Lug \(id \d+, ticket key LTL\) \[default\]/.test(r.text), 'list_workspaces');
+console.log(r.text.split('\n').slice(0, 4).join('\n'));
+r = await call('search_tickets', { query: 'status:open', limit: 3 });
+ok(/match “status:open”/.test(r.text) && !r.err, 'search_tickets');
+console.log(r.text);
+r = await call('create_ticket', { title: 'Made by Claude', description: 'Checking @dana', kind: 'bug', priority: 'high', assignee: 'me', tags: 'mcp test', parent: 1 });
+ok(/^Created #\d+ \[new, bug, high\] Made by Claude · Jonah Test \(you\)/.test(r.text), 'create_ticket: ' + r.text.split('\n')[0]);
+const n = Number(r.text.match(/#(\d+)/)[1]);
+r = await call('update_ticket', { number: n, status: 'doing', add_tags: 'claude', remove_tags: 'test', due_date: '2026-12-20' });
+ok(/\[doing, bug, high\]/.test(r.text) && /#mcp #claude/.test(r.text) && /due 2026-12-20/.test(r.text), 'update_ticket: ' + r.text);
+r = await call('add_comment', { number: n, text: 'Fixed in abc123', status: 'review' });
+ok(/Commented on #\d+ .* and set it to review/.test(r.text), 'add_comment');
+r = await call('link_tickets', { number: n, kind: 'blocked_by', other: 4 });
+ok(/blocked by #4/.test(r.text), 'link_tickets');
+r = await call('get_ticket', { number: n });
+ok(/# #\d+ Made by Claude/.test(r.text) && /Subtask of #1/.test(r.text) && /blocked by #4/.test(r.text) && /Fixed in abc123/.test(r.text), 'get_ticket full');
+console.log(r.text);
+r = await call('get_ticket', { number: 99999 });
+ok(r.err && /doesn’t exist/.test(r.text), 'missing ticket is a tool error: ' + r.text);
+r = await call('update_ticket', { number: n, assignee: 'zelda' });
+ok(r.err && /No one called/.test(r.text), 'unknown assignee explained');
+r = await call('search_tickets', { query: 'status:open', workspace: 'personal' });
+ok(!r.err && /Personal projects/.test(r.text), 'workspace by partial name');
+r = await call('search_tickets', { workspace: 'nope' });
+ok(r.err && /No workspace/.test(r.text), 'unknown workspace explained');
+r = await call('my_work');
+ok(/assigned to Jonah Test/.test(r.text) && /## Personal projects/.test(r.text), 'my_work');
+r = await call('inbox', { unread_only: false });
+ok(!r.err, 'inbox: ' + r.text.split('\n')[0]);
+r = await call('list_specs', { include_archived: true });
+ok(/archived/.test(r.text), 'list_specs');
+r = await call('get_spec', { spec: 'Spec' });
+ok(/^# Spec/.test(r.text) && /Signed off/.test(r.text), 'get_spec by title');
+r = await call('list_milestones');
+ok(!r.err, 'list_milestones: ' + r.text.split('\n')[0]);
+r = await call('recent_activity', { limit: 5 });
+ok(/Jonah Test \(you\) commented on ticket #\d+ Made by Claude/.test(r.text), 'recent_activity shows the comment by the user');
+console.log(r.text);
+await client.close();
+
+// refresh + revoke
+const rf = await fetch(asm.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: reg.client_id }) });
+const t2 = await rf.json();
+ok(rf.status === 200 && t2.access_token !== tokens.access_token && t2.refresh_token !== tokens.refresh_token, 'refresh rotates tokens');
+const oldRefresh = await fetch(asm.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: reg.client_id }) });
+ok(oldRefresh.status === 400, 'old refresh token no longer works');
+const ping = (tok) => fetch(BASE + '/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) });
+ok((await ping(t2.access_token)).status === 200, 'new access token works');
+await fetch(asm.revocation_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: t2.refresh_token }) });
+const after = await ping(t2.access_token);
+ok(after.status === 401 && /resource_metadata/.test(after.headers.get('www-authenticate')), 'revoked → 401 with sign-in hint');
+// personal API token via x-api-key header (Claude Code / header setup)
+const login = await fetch(BASE + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-bench': '1' }, body: JSON.stringify({ email: 'jonah@example.com', password: 'password123' }) });
+const sc = login.headers.get('set-cookie').split(';')[0];
+const pt = await (await fetch(BASE + '/api/tokens', { method: 'POST', headers: { 'content-type': 'application/json', 'x-bench': '1', cookie: sc }, body: JSON.stringify({ name: 'Claude Code' }) })).json();
+const viaKey = await fetch(BASE + '/mcp', { method: 'POST', headers: { 'x-api-key': pt.token, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'my_work', arguments: {} } }) });
+const vk = await viaKey.json();
+ok(viaKey.status === 200 && /assigned to Jonah/.test(vk.result.content[0].text), 'personal token via x-api-key works');
+const notif = await fetch(BASE + '/mcp', { method: 'POST', headers: { 'x-api-key': pt.token, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
+ok(notif.status === 202, 'notification → 202');
+const grants = await (await fetch(BASE + '/api/connections', { headers: { cookie: sc } })).json();
+ok(Array.isArray(grants.connections), 'connections listed: ' + JSON.stringify(grants.connections?.map((g) => g.client_name)));
+const tl = await (await fetch(BASE + '/api/tokens', { headers: { cookie: sc } })).json();
+ok(tl.tokens.every((t) => t.name !== 'Claude' ), 'oauth tokens hidden from personal token list');
+console.log(fails ? `\n${fails} FAILED` : '\nall passed');
+process.exit(fails ? 1 : 0);

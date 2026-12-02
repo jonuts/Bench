@@ -3,10 +3,11 @@
 export const now = () => new Date().toISOString();
 
 export class HttpError extends Error {
-  constructor(status, message, extra) {
+  constructor(status, message, extra, headers) {
     super(message);
     this.status = status;
     this.extra = extra;
+    this.headers = headers;
   }
 }
 export const bad = (msg) => new HttpError(400, msg);

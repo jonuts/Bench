@@ -932,6 +932,13 @@ textarea { resize: vertical; line-height: 1.5; }
 .key-field { width: 120px; }
 .key-field input { text-transform: uppercase; font-family: var(--mono); }
 .archived-toggle { margin-top: 16px; }
+.claude-url .field-label { display: block; margin-bottom: 4px; }
+.claude-url .link-box { margin-top: 0; }
+.howto { margin: 10px 0; padding: 10px 14px; background: var(--white); border: 1px solid var(--rule); border-radius: 6px; }
+.howto summary { cursor: pointer; font-weight: 600; font-size: 14px; }
+.howto ol { margin: 8px 0; padding-left: 20px; }
+.howto li { margin: 4px 0; }
+.sub-h { font: 600 14px var(--sans); margin: 14px 0 2px; }
 
 /* ---------- small screens ---------- */
 .hide-sm { display: inline; }

@@ -169,7 +169,24 @@ const V4 = [
      SELECT id, ${sq(t.name)}, ${sq(t.kind)}, ${sq(t.title)}, ${sq(t.body)}, ${sq(t.tags)}, ${sq(t.priority)}, ${i}, datetime('now') FROM workspaces`),
 ];
 
-const MIGRATIONS = [V1, V2, V3, V4];
+// V5: OAuth, so Claude (and other MCP apps) can connect with "sign in to Bench".
+const V5 = [
+  `ALTER TABLE api_tokens ADD COLUMN kind TEXT NOT NULL DEFAULT 'personal'`,
+  `ALTER TABLE api_tokens ADD COLUMN grant_id INTEGER`,
+  `ALTER TABLE api_tokens ADD COLUMN expires_at TEXT`,
+  `CREATE INDEX IF NOT EXISTS api_tokens_grant ON api_tokens(grant_id)`,
+  `CREATE TABLE IF NOT EXISTS oauth_clients (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', redirect_uris TEXT NOT NULL DEFAULT '[]',
+    secret_hash TEXT, created_at TEXT NOT NULL, fetched_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS oauth_codes (
+    code_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, user_id INTEGER NOT NULL, redirect_uri TEXT NOT NULL,
+    challenge TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', resource TEXT NOT NULL DEFAULT '', expires_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS oauth_grants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, client_id TEXT NOT NULL, client_name TEXT NOT NULL DEFAULT '',
+    refresh_hash TEXT UNIQUE, created_at TEXT NOT NULL, last_used_at TEXT)`,
+];
+
+const MIGRATIONS = [V1, V2, V3, V4, V5];
 
 let ready = false;
 

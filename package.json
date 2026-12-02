@@ -9,7 +9,8 @@
     "dev": "wrangler pages dev",
     "deploy": "wrangler pages deploy --branch main --commit-dirty=true",
     "reset-link": "node scripts/reset-link.mjs",
-    "test:smoke": "node scripts/smoke-test.mjs"
+    "test:smoke": "node scripts/smoke-test.mjs",
+    "test:mcp": "node scripts/mcp-test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

@@ -1,0 +1,555 @@
+// Bench as an MCP server, so Claude can read and work on tickets.
+//
+// Streamable HTTP, stateless: every POST /mcp is one JSON-RPC message and
+// gets one JSON reply. Each tool calls Bench's own /api with the caller's
+// token, so permissions, the activity feed, notifications and webhooks all
+// work exactly as when a person does the same thing in the app.
+
+import { handle } from './app.js';
+import { ensureSchema } from './db.js';
+
+const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-methods': 'POST, GET, OPTIONS',
+  'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id, x-api-key',
+  'access-control-expose-headers': 'www-authenticate, mcp-session-id',
+};
+
+const INSTRUCTIONS = `Bench is a small project tracker. People work in workspaces; each workspace numbers its tickets #1, #2, …
+- Ticket numbers only mean something inside a workspace. Tools take an optional "workspace" (name or id); without it they use the person's first workspace. Call list_workspaces when unsure.
+- Statuses: new (untriaged), todo, doing, review, done, wontdo. Kinds: feedback, bug, feature, task. Priorities: urgent, high, normal, low.
+- Starting work on a ticket: set status "doing" and assignee "me". Finishing: add_comment saying what changed (link commits or PRs), then set "review" or "done".
+- Descriptions are Markdown. "- [ ] step" is a checklist, "#12" links ticket 12, "@name" mentions and notifies someone.
+- search_tickets uses Bench's search syntax, e.g. "status:open assignee:me", "kind:bug priority:high", "tag:checkout -status:done", "is:blocked", "parent:12", "due:2026-12", or plain words.
+- Everything you do shows in the workspace's activity feed under the person's name, so keep comments short and useful.`;
+
+const ws = { type: 'string', description: 'Workspace name or id. Leave out for the default workspace.' };
+const num = { type: 'integer', description: 'Ticket number, e.g. 12 for #12' };
+const STATUS = { type: 'string', enum: ['new', 'todo', 'doing', 'review', 'done', 'wontdo'] };
+const KIND = { type: 'string', enum: ['feedback', 'bug', 'feature', 'task'] };
+const PRIO = { type: 'string', enum: ['urgent', 'high', 'normal', 'low'] };
+const RO = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+const RW = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+
+const TOOLS = [
+  {
+    name: 'list_workspaces',
+    title: 'List workspaces',
+    description: 'The workspaces this person is in, with their members and which one is the default.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: RO,
+  },
+  {
+    name: 'search_tickets',
+    title: 'Search tickets',
+    description: 'Find tickets with Bench search syntax (e.g. "status:open assignee:me", "kind:bug login", "is:blocked"). Returns one line per ticket.',
+    inputSchema: {
+      type: 'object',
+      properties: { query: { type: 'string', description: 'Search, e.g. "status:open". Empty means open tickets.' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 30 }, workspace: ws },
+    },
+    annotations: RO,
+  },
+  {
+    name: 'get_ticket',
+    title: 'Get ticket',
+    description: 'One ticket in full: fields, description, subtasks, links, GitHub activity, attachments and the discussion.',
+    inputSchema: { type: 'object', properties: { number: num, comments: { type: 'integer', description: 'How many recent comments to include (default 15)', default: 15 }, workspace: ws }, required: ['number'] },
+    annotations: RO,
+  },
+  {
+    name: 'create_ticket',
+    title: 'Create ticket',
+    description: 'Create a ticket. Use parent to make it a subtask.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        description: { type: 'string', description: 'Markdown' },
+        kind: KIND, priority: PRIO, status: STATUS,
+        assignee: { type: 'string', description: '"me", a name, a first name or an email. Leave out for nobody.' },
+        tags: { type: 'string', description: 'Space-separated tags' },
+        due_date: { type: 'string', description: 'YYYY-MM-DD' },
+        parent: { type: 'integer', description: 'Make it a subtask of this ticket number' },
+        milestone: { type: 'string', description: 'Milestone title or id' },
+        page_url: { type: 'string', description: 'Page on the website this is about' },
+        workspace: ws,
+      },
+      required: ['title'],
+    },
+    annotations: RW,
+  },
+  {
+    name: 'update_ticket',
+    title: 'Update ticket',
+    description: 'Change a ticket. Only the fields you pass change. "description" replaces the whole description, so read the ticket first. Closing a recurring ticket creates its next round.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        number: num,
+        title: { type: 'string' },
+        description: { type: 'string', description: 'Replaces the whole description (Markdown)' },
+        status: STATUS, kind: KIND, priority: PRIO,
+        assignee: { type: 'string', description: '"me", a name, an email, or "none"' },
+        add_tags: { type: 'string', description: 'Space-separated tags to add' },
+        remove_tags: { type: 'string', description: 'Space-separated tags to remove' },
+        due_date: { type: 'string', description: 'YYYY-MM-DD, or "none"' },
+        parent: { type: 'integer', description: 'Parent ticket number; 0 to make it top-level' },
+        milestone: { type: 'string', description: 'Milestone title or id, or "none"' },
+        repeat: { type: 'string', enum: ['', 'daily', 'weekdays', 'weekdays-mf', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] },
+        workspace: ws,
+      },
+      required: ['number'],
+    },
+    annotations: RW,
+  },
+  {
+    name: 'add_comment',
+    title: 'Comment on ticket',
+    description: 'Post a comment on a ticket (Markdown; @name notifies someone). Can change the status in the same step.',
+    inputSchema: { type: 'object', properties: { number: num, text: { type: 'string' }, status: STATUS, workspace: ws }, required: ['number', 'text'] },
+    annotations: RW,
+  },
+  {
+    name: 'link_tickets',
+    title: 'Link tickets',
+    description: 'Link two tickets. "blocked_by": number can’t start until other is done. "duplicates": number is a duplicate of other (this closes number).',
+    inputSchema: {
+      type: 'object',
+      properties: { number: num, kind: { type: 'string', enum: ['blocks', 'blocked_by', 'relates', 'duplicates'] }, other: { type: 'integer', description: 'The other ticket number' }, workspace: ws },
+      required: ['number', 'kind', 'other'],
+    },
+    annotations: RW,
+  },
+  {
+    name: 'my_work',
+    title: 'My work',
+    description: 'Open tickets assigned to this person in every workspace, soonest due first.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: RO,
+  },
+  {
+    name: 'inbox',
+    title: 'Inbox',
+    description: 'This person’s Bench inbox: @mentions, assignments and replies, from every workspace.',
+    inputSchema: { type: 'object', properties: { unread_only: { type: 'boolean', default: true }, mark_read: { type: 'boolean', description: 'Mark what’s shown as read', default: false } } },
+    annotations: RW,
+  },
+  {
+    name: 'list_specs',
+    title: 'List specs',
+    description: 'Specs (agreed descriptions of features or pages) in a workspace.',
+    inputSchema: { type: 'object', properties: { workspace: ws, include_archived: { type: 'boolean', default: false } } },
+    annotations: RO,
+  },
+  {
+    name: 'get_spec',
+    title: 'Get spec',
+    description: 'One spec in full, with who signed it off and its tickets. Pass an id or part of the title.',
+    inputSchema: { type: 'object', properties: { spec: { type: 'string', description: 'Spec id or title' }, workspace: ws }, required: ['spec'] },
+    annotations: RO,
+  },
+  {
+    name: 'list_milestones',
+    title: 'List milestones',
+    description: 'Milestones with their goals, target dates and progress.',
+    inputSchema: { type: 'object', properties: { workspace: ws } },
+    annotations: RO,
+  },
+  {
+    name: 'recent_activity',
+    title: 'Recent activity',
+    description: 'What changed lately in a workspace, newest first.',
+    inputSchema: { type: 'object', properties: { workspace: ws, limit: { type: 'integer', minimum: 1, maximum: 60, default: 25 } } },
+    annotations: RO,
+  },
+];
+
+// ---------- calling Bench's own API ----------
+
+class ToolError extends Error {}
+
+function makeApi(request, env, ctx, token) {
+  const origin = new URL(request.url).origin;
+  const sessions = new Map();
+  const call = async (method, path, body, wsId) => {
+    const u = new URL(origin + '/api' + path);
+    if (wsId) u.searchParams.set('ws', String(wsId));
+    const res = await handle(new Request(u, {
+      method,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'user-agent': 'Bench-MCP' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }), env, ctx);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ToolError(data.error || `Bench said ${res.status}`);
+    return data;
+  };
+  // Session for a workspace: who's in it, its key, the default.
+  const session = async (wsId) => {
+    const k = wsId || 0;
+    if (!sessions.has(k)) sessions.set(k, call('GET', '/session', undefined, wsId));
+    return sessions.get(k);
+  };
+  const resolveWs = async (name) => {
+    const s = await session();
+    if (name === undefined || name === null || name === '') return s.workspace?.id;
+    const v = String(name).trim().toLowerCase();
+    const hit = s.workspaces.find((w) => String(w.id) === v) || s.workspaces.find((w) => w.name.toLowerCase() === v)
+      || s.workspaces.find((w) => w.name.toLowerCase().includes(v));
+    if (!hit) throw new ToolError(`No workspace called “${name}”. Workspaces: ${s.workspaces.map((w) => w.name).join(', ')}`);
+    return hit.id;
+  };
+  return { call, session, resolveWs };
+}
+
+const day = (iso) => (iso ? iso.slice(0, 10) : '');
+
+function person(members, id, meId) {
+  if (!id) return 'nobody';
+  const m = members.find((x) => x.id === id);
+  return m ? `${m.name}${id === meId ? ' (you)' : ''}` : 'someone';
+}
+
+function findPerson(members, meId, who) {
+  const v = String(who || '').trim().toLowerCase();
+  if (!v || v === 'none' || v === 'nobody') return null;
+  if (v === 'me' || v === 'myself') return meId;
+  const hit = members.find((m) => m.email.toLowerCase() === v) || members.find((m) => m.name.toLowerCase() === v)
+    || members.find((m) => m.name.toLowerCase().split(/\s+/)[0] === v.replace(/^@/, '')) || members.find((m) => m.name.toLowerCase().includes(v));
+  if (!hit) throw new ToolError(`No one called “${who}” in this workspace. People: ${members.map((m) => m.name).join(', ')}`);
+  return hit.id;
+}
+
+async function findMilestone(api, wsId, v) {
+  const s = String(v ?? '').trim();
+  if (!s || s.toLowerCase() === 'none') return null;
+  const { milestones } = await api.call('GET', '/milestones', undefined, wsId);
+  const hit = milestones.find((m) => String(m.id) === s) || milestones.find((m) => m.title.toLowerCase() === s.toLowerCase())
+    || milestones.find((m) => m.title.toLowerCase().includes(s.toLowerCase()));
+  if (!hit) throw new ToolError(`No milestone “${v}”. Milestones: ${milestones.map((m) => m.title).join(', ') || 'none yet'}`);
+  return hit.id;
+}
+
+function ticketLine(t, members, meId) {
+  const bits = [t.status, t.kind];
+  if (t.priority !== 'normal') bits.push(t.priority);
+  const extra = [];
+  if (t.assignee_id) extra.push(person(members, t.assignee_id, meId));
+  if (t.due_date) extra.push(`due ${t.due_date}`);
+  if (t.tags) extra.push(t.tags.split(' ').map((x) => '#' + x).join(' '));
+  if (t.blocked_by_open) extra.push('BLOCKED');
+  if (t.parent_number) extra.push(`subtask of #${t.parent_number}`);
+  if (t.sub_total) extra.push(`${t.sub_done}/${t.sub_total} subtasks`);
+  if (t.repeat) extra.push(`repeats ${t.repeat}`);
+  return `#${t.number} [${bits.join(', ')}] ${t.title}${extra.length ? ' · ' + extra.join(' · ') : ''}`;
+}
+
+function describeChanges(changes, members) {
+  return changes.map((ch) => {
+    if (ch.field === 'assignee_id') return `assignee → ${person(members, ch.to)}`;
+    if (ch.field === 'body') return 'edited the description';
+    if (ch.field === 'github') return `${ch.to === 'commit' ? 'commit ' + ch.ref : 'PR ' + ch.ref + ' ' + ch.state}: ${ch.title} (${ch.url})`;
+    if (ch.field === 'link' || ch.field === 'unlink') {
+      const w = { blocks: 'blocks', blocked_by: 'blocked by', relates: 'related to', duplicates: 'duplicate of', duplicated_by: 'duplicated by' }[ch.from] || ch.from;
+      return `${ch.field === 'unlink' ? 'removed link: ' : ''}${w} #${ch.to}`;
+    }
+    if (ch.field === 'moved') return `moved from ${ch.from} to ${ch.to}`;
+    if (ch.field === 'repeat_next') return `next round is #${ch.to}`;
+    if (ch.field === 'parent') return `parent: ${ch.from ? '#' + ch.from : 'none'} → ${ch.to ? '#' + ch.to : 'none'}`;
+    if (ch.field === 'files') return `attached ${ch.to} file(s)`;
+    return `${ch.field}: ${ch.from ?? '—'} → ${ch.to ?? '—'}`;
+  }).join('; ');
+}
+
+// ---------- tools ----------
+
+const handlers = {
+  async list_workspaces(api) {
+    const s = await api.session();
+    const out = [];
+    for (const w of s.workspaces) {
+      const sw = await api.session(w.id);
+      out.push(`- ${w.name} (id ${w.id}, ticket key ${sw.workspace.key})${w.id === s.workspace?.id ? ' [default]' : ''}: ${sw.members.filter((m) => !m.disabled).map((m) => m.name + (m.id === s.user.id ? ' (you)' : '')).join(', ')}`);
+    }
+    return `You are signed in as ${s.user.name} (${s.user.email}).\n\n${out.join('\n')}`;
+  },
+
+  async search_tickets(api, a) {
+    const wsId = await api.resolveWs(a.workspace);
+    const s = await api.session(wsId);
+    const q = (a.query ?? '').trim() || 'status:open';
+    const { tickets } = await api.call('GET', '/tickets?q=' + encodeURIComponent(q), undefined, wsId);
+    const limit = Math.min(100, a.limit || 30);
+    if (!tickets.length) return `No tickets in ${s.workspace.name} match “${q}”.`;
+    return `${tickets.length} ticket${tickets.length === 1 ? '' : 's'} in ${s.workspace.name} match “${q}”${tickets.length > limit ? ` (showing ${limit})` : ''}:\n`
+      + tickets.slice(0, limit).map((t) => ticketLine(t, s.members, s.user.id)).join('\n');
+  },
+
+  async get_ticket(api, a) {
+    const wsId = await api.resolveWs(a.workspace);
+    const s = await api.session(wsId);
+    const d = await api.call('GET', `/tickets/${Number(a.number)}`, undefined, wsId);
+    const t = d.ticket;
+    const m = s.members;
+    const lines = [
+      `# #${t.number} ${t.title}`,
+      `Workspace: ${s.workspace.name} · Status: ${t.status} · Kind: ${t.kind} · Priority: ${t.priority}`,
+      `Assignee: ${person(m, t.assignee_id, s.user.id)} · Opened by ${person(m, t.created_by, s.user.id)} on ${day(t.created_at)} · Updated ${day(t.updated_at)}`,
+    ];
+    const more = [];
+    if (t.due_date) more.push(`Due ${t.due_date}`);
+    if (t.repeat) more.push(`Repeats ${t.repeat}`);
+    if (t.tags) more.push(`Tags: ${t.tags}`);
+    if (t.milestone_id) more.push(`Milestone id ${t.milestone_id}`);
+    if (t.spec_id) more.push(`Spec id ${t.spec_id}`);
+    if (t.page_url) more.push(`Page: ${t.page_url}`);
+    if (d.parent) more.push(`Subtask of #${d.parent.number} ${d.parent.title} (${d.parent.status})`);
+    if (more.length) lines.push(more.join(' · '));
+    lines.push('', '## Description', t.body?.trim() || '(none)');
+    if (d.subtasks?.length) lines.push('', '## Subtasks', ...d.subtasks.map((x) => `- #${x.number} [${x.status}] ${x.title}${x.assignee_id ? ' · ' + person(m, x.assignee_id, s.user.id) : ''}`));
+    if (d.links?.length) {
+      const label = (l) => (l.kind === 'blocks' ? (l.dir === 'out' ? 'blocks' : 'blocked by') : l.kind === 'duplicates' ? (l.dir === 'out' ? 'duplicate of' : 'duplicated by') : 'related to');
+      lines.push('', '## Links', ...d.links.map((l) => `- ${label(l)} #${l.number} [${l.status}] ${l.title}`));
+    }
+    if (d.refs?.length) lines.push('', '## GitHub', ...d.refs.map((r) => `- ${r.kind === 'pr' ? `PR #${r.ref} (${r.state})` : `commit ${r.ref}`}: ${r.title} ${r.url}`));
+    const files = (d.files || []);
+    if (files.length) lines.push('', '## Attachments', ...files.map((f) => `- ${f.name} (${f.content_type}, ${Math.round(f.size / 1024)} KB)`));
+    const keep = Math.max(0, a.comments ?? 15);
+    const items = (d.timeline || []).filter((c) => c.body || c.changes);
+    if (items.length && keep) {
+      lines.push('', `## Discussion${items.length > keep ? ` (last ${keep} of ${items.length})` : ''}`);
+      for (const c of items.slice(-keep)) {
+        const who = c.user_id ? person(m, c.user_id, s.user.id) : 'GitHub';
+        let changes = [];
+        try { changes = c.changes ? JSON.parse(c.changes) : []; } catch { /* ignore */ }
+        if (c.body) lines.push(`**${who}**, ${day(c.created_at)}${changes.length ? ` (${describeChanges(changes, m)})` : ''}:`, c.body.trim(), '');
+        else if (changes.length) lines.push(`- ${who}, ${day(c.created_at)}: ${describeChanges(changes, m)}`);
+      }
+    }
+    lines.push('', `Link: ${new URL(api.origin).origin}/#/t/${t.number}?ws=${wsId}`);
+    return lines.join('\n');
+  },
+
+  async create_ticket(api, a) {
+    const wsId = await api.resolveWs(a.workspace);
+    const s = await api.session(wsId);
+    const body = {
+      title: a.title, body: a.description || '', kind: a.kind, priority: a.priority, status: a.status, tags: a.tags || '',
+      due_date: a.due_date || null, page_url: a.page_url || '',
+    };
+    if (a.assignee) body.assignee_id = findPerson(s.members, s.user.id, a.assignee);
+    if (a.parent) body.parent_number = a.parent;
+    if (a.milestone) body.milestone_id = await findMilestone(api, wsId, a.milestone);
+    for (const k of Object.keys(body)) if (body[k] === undefined) delete body[k];
+    const { ticket } = await api.call('POST', '/tickets', body, wsId);
+    return `Created ${ticketLine(ticket, s.members, s.user.id)}\nLink: ${api.origin}/#/t/${ticket.number}?ws=${wsId}`;
+  },
+
+  async update_ticket(api, a) {
+    const wsId = await api.resolveWs(a.workspace);
+    const s = await api.session(wsId);
+    const f = {};
+    for (const k of ['title', 'status', 'kind', 'priority', 'repeat']) if (a[k] !== undefined) f[k] = a[k];
+    if (a.description !== undefined) f.body = a.description;
+    if (a.assignee !== undefined) f.assignee_id = findPerson(s.members, s.user.id, a.assignee);
+    if (a.due_date !== undefined) f.due_date = !a.due_date || a.due_date === 'none' ? null : a.due_date;
+    if (a.parent !== undefined) f.parent_number = a.parent || null;
+    if (a.milestone !== undefined) f.milestone_id = await findMilestone(api, wsId, a.milestone);
+    let result;
+    if (a.add_tags || a.remove_tags) {
+      await api.call('POST', '/tickets/bulk', { numbers: [a.number], set: {}, add_tags: a.add_tags || '', remove_tags: a.remove_tags || '' }, wsId);
+    }
+    if (Object.keys(f).length) result = await api.call('PATCH', `/tickets/${Number(a.number)}`, f, wsId);
+    else result = await api.call('GET', `/tickets/${Number(a.number)}`, undefined, wsId);
+    const t = result.ticket;
+    const listed = (await api.call('GET', '/tickets?q=' + encodeURIComponent('#' + t.number), undefined, wsId)).tickets[0] || t;
+    return `Updated ${ticketLine(listed, s.members, s.user.id)}${result.next ? `\nIt repeats: the next round is #${result.next.number}.` : ''}`;
+  },
+
+  async add_comment(api, a) {
+    const wsId = await api.resolveWs(a.workspace);
+    const { ticket } = await api.call('GET', `/tickets/${Number(a.number)}`, undefined, wsId);
+    const r = await api.call('POST', '/comments', { parent_type: 'ticket', parent_id: ticket.id, body: a.text, status: a.status }, wsId);
+    return `Commented on #${ticket.number} ${ticket.title}${a.status && a.status !== ticket.status ? ` and set it to ${a.status}` : ''}.`
+      + (r.next ? ` It repeats: the next round is #${r.next.number}.` : '');
+  },
+
+  async link_tickets(api, a) {
+    const wsId = await api.resolveWs(a.workspace);
+    await api.call('POST', `/tickets/${Number(a.number)}/links`, { kind: a.kind, number: a.other }, wsId);
+    const words = { blocks: 'now blocks', blocked_by: 'is now blocked by', relates: 'is now related to', duplicates: 'is marked as a duplicate of (and closed)' };
+    return `#${a.number} ${words[a.kind]} #${a.other}.`;
+  },
+
+  async my_work(api) {
+    const s = await api.session();
+    const { tickets, workspaces } = await api.call('GET', '/mywork');
+    if (!tickets.length) return 'Nothing open is assigned to you.';
+    const names = new Map(workspaces.map((w) => [w.id, w.name]));
+    const today = new Date().toISOString().slice(0, 10);
+    const out = [`${tickets.length} open ticket${tickets.length === 1 ? '' : 's'} assigned to ${s.user.name}:`];
+    let ws = null;
+    const sorted = [...tickets].sort((x, y) => x.workspace_id - y.workspace_id);
+    for (const t of sorted) {
+      if (t.workspace_id !== ws) { ws = t.workspace_id; out.push('', `## ${names.get(ws)} (workspace id ${ws})`); }
+      out.push(`${ticketLine(t, [], s.user.id)}${t.due_date && t.due_date < today ? ' · OVERDUE' : ''}`);
+    }
+    return out.join('\n');
+  },
+
+  async inbox(api, a) {
+    const unread = a.unread_only !== false;
+    const { items, unread: count } = await api.call('GET', `/inbox?limit=30${unread ? '&unread=1' : ''}`);
+    if (!items.length) return unread ? 'No unread items in the inbox.' : 'The inbox is empty.';
+    const words = { mention: 'mentioned you on', assigned: 'assigned you', comment: 'commented on', status: 'closed', test: '' };
+    const lines = items.map((n) => {
+      const who = n.actor_name || (n.kind === 'test' ? 'Bench' : 'GitHub');
+      const what = n.number ? `#${n.number} ${n.title}` : n.title;
+      return `- ${day(n.created_at)} ${n.read_at ? '' : '[unread] '}${who} ${words[n.kind] ?? n.kind} ${what} (${n.workspace_name})${n.excerpt ? `\n  > ${n.excerpt.replace(/\n/g, ' ')}` : ''}`;
+    });
+    if (a.mark_read) await api.call('POST', '/inbox/read', { ids: items.map((n) => n.id) });
+    return `${count} unread.\n${lines.join('\n')}${a.mark_read ? '\n\n(Marked these as read.)' : ''}`;
+  },
+
+  async list_specs(api, a) {
+    const wsId = await api.resolveWs(a.workspace);
+    const s = await api.session(wsId);
+    const { specs } = await api.call('GET', '/specs', undefined, wsId);
+    const list = specs.filter((x) => a.include_archived || !x.archived_at);
+    if (!list.length) return `No specs in ${s.workspace.name}.`;
+    return `Specs in ${s.workspace.name}:\n` + list.map((x) => `- id ${x.id}: ${x.title} [${x.status}, revision ${x.version}]${x.archived_at ? ' (archived)' : ''} · updated ${day(x.updated_at)}`).join('\n');
+  },
+
+  async get_spec(api, a) {
+    const wsId = await api.resolveWs(a.workspace);
+    const s = await api.session(wsId);
+    let specId = /^\d+$/.test(String(a.spec).trim()) ? Number(a.spec) : null;
+    if (!specId) {
+      const { specs } = await api.call('GET', '/specs', undefined, wsId);
+      const v = String(a.spec).toLowerCase();
+      const hit = specs.find((x) => x.title.toLowerCase() === v) || specs.find((x) => x.title.toLowerCase().includes(v));
+      if (!hit) throw new ToolError(`No spec matching “${a.spec}”. Specs: ${specs.map((x) => x.title).join(', ') || 'none'}`);
+      specId = hit.id;
+    }
+    const d = await api.call('GET', `/specs/${specId}`, undefined, wsId);
+    const sp = d.spec;
+    const lines = [`# ${sp.title}`, `Status: ${sp.status} · Revision ${sp.version} · Updated ${day(sp.updated_at)}`];
+    const signed = d.signoffs.filter((x) => x.version === sp.version).map((x) => person(s.members, x.user_id, s.user.id));
+    lines.push(`Signed off on this revision by: ${signed.join(', ') || 'nobody yet'}`);
+    lines.push('', sp.body?.trim() || '(empty)');
+    if (d.tickets.length) lines.push('', '## Tickets', ...d.tickets.map((t) => `- #${t.number} [${t.status}] ${t.title}`));
+    if (d.demos.length) lines.push('', '## Demos', ...d.demos.map((x) => `- ${x.title} (${x.device})`));
+    return lines.join('\n');
+  },
+
+  async list_milestones(api, a) {
+    const wsId = await api.resolveWs(a.workspace);
+    const s = await api.session(wsId);
+    const { milestones } = await api.call('GET', '/milestones', undefined, wsId);
+    const list = milestones.filter((x) => !x.archived_at);
+    if (!list.length) return `No milestones in ${s.workspace.name}.`;
+    return `Milestones in ${s.workspace.name}:\n` + list.map((x) => {
+      const prog = x.total ? `${x.closed}/${x.total} tickets closed` : 'no tickets';
+      return `- id ${x.id}: ${x.title}${x.due_date ? ` · target ${x.due_date}` : ''} · ${prog}${x.completed_at ? ' · completed' : ''}${x.goals ? `\n  Goals: ${x.goals.replace(/\n+/g, ' ').slice(0, 300)}` : ''}`;
+    }).join('\n');
+  },
+
+  async recent_activity(api, a) {
+    const wsId = await api.resolveWs(a.workspace);
+    const s = await api.session(wsId);
+    const { items } = await api.call('GET', '/activity', undefined, wsId);
+    const limit = Math.min(60, a.limit || 25);
+    if (!items.length) return `Nothing has happened in ${s.workspace.name} yet.`;
+    return `Recent activity in ${s.workspace.name}:\n` + items.slice(0, limit).map((x) => {
+      let data = {};
+      try { data = x.data ? JSON.parse(x.data) : {}; } catch { /* ignore */ }
+      const who = x.user_id ? person(s.members, x.user_id, s.user.id) : 'GitHub';
+      const what = x.target_type === 'ticket' && (x.ticket_number || data.number) ? `ticket #${x.ticket_number || data.number} ${x.title || ''}` : `${x.target_type} “${x.title || ''}”`;
+      const detail = data.changes?.length ? ` (${describeChanges(data.changes, s.members)})` : data.excerpt ? `: “${data.excerpt.replace(/\n/g, ' ').slice(0, 120)}”` : '';
+      const verbs = { commented: 'commented on', signed: 'signed off', unsigned: 'withdrew sign-off on', status: 'changed the status of', linked: 'linked GitHub to' };
+      return `- ${x.created_at.slice(0, 16).replace('T', ' ')} ${who} ${verbs[x.verb] || x.verb} ${what}${detail}`;
+    }).join('\n');
+  },
+};
+
+// ---------- JSON-RPC over HTTP ----------
+
+const rpcResult = (id, result) => ({ jsonrpc: '2.0', id, result });
+const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+
+function unauthorized(origin, message = 'Sign in to Bench to use this connector') {
+  return new Response(JSON.stringify(rpcError(null, -32001, message)), {
+    status: 401,
+    headers: {
+      'content-type': 'application/json', ...CORS,
+      'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource", scope="bench"`,
+    },
+  });
+}
+
+async function dispatch(msg, api) {
+  const { id, method, params = {} } = msg;
+  switch (method) {
+    case 'initialize': {
+      const asked = params.protocolVersion;
+      return rpcResult(id, {
+        protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'bench', title: 'Bench', version: '1.0.0' },
+        instructions: INSTRUCTIONS,
+      });
+    }
+    case 'ping': return rpcResult(id, {});
+    case 'tools/list': return rpcResult(id, { tools: TOOLS });
+    case 'tools/call': {
+      const fn = handlers[params.name];
+      if (!fn) return rpcError(id, -32602, `Unknown tool: ${params.name}`);
+      try {
+        const text = await fn(api, params.arguments || {});
+        return rpcResult(id, { content: [{ type: 'text', text }] });
+      } catch (e) {
+        if (e instanceof ToolError) return rpcResult(id, { content: [{ type: 'text', text: e.message }], isError: true });
+        console.error('mcp tool', params.name, e);
+        return rpcResult(id, { content: [{ type: 'text', text: 'Bench hit an error: ' + (e?.message || e) }], isError: true });
+      }
+    }
+    case 'resources/list': return rpcResult(id, { resources: [] });
+    case 'prompts/list': return rpcResult(id, { prompts: [] });
+    default:
+      return rpcError(id, -32601, `Method not found: ${method}`);
+  }
+}
+
+export async function handleMcp(request, env, ctx) {
+  const url = new URL(request.url);
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+  if (request.method !== 'POST') {
+    return new Response(JSON.stringify(rpcError(null, -32000, 'Use POST')), { status: 405, headers: { 'content-type': 'application/json', allow: 'POST', ...CORS } });
+  }
+  await ensureSchema(env.DB);
+  const key = request.headers.get('x-api-key');
+  const bearer = (request.headers.get('authorization') || '').match(/^Bearer\s+(\S+)$/i);
+  const token = key?.trim() || bearer?.[1];
+  if (!token) return unauthorized(url.origin);
+
+  let body;
+  try { body = await request.json(); } catch {
+    return new Response(JSON.stringify(rpcError(null, -32700, 'Parse error')), { status: 400, headers: { 'content-type': 'application/json', ...CORS } });
+  }
+  const api = makeApi(request, env, ctx, token);
+  api.origin = url.origin;
+  // Check the token once, up front, so a bad one gets a proper 401.
+  try { await api.session(); } catch (e) { return unauthorized(url.origin, e.message); }
+
+  const messages = Array.isArray(body) ? body : [body];
+  const replies = [];
+  for (const m of messages) {
+    if (!m || m.jsonrpc !== '2.0' || typeof m.method !== 'string') { replies.push(rpcError(m?.id, -32600, 'Invalid request')); continue; }
+    if (m.id === undefined || m.id === null) continue; // a notification: nothing to say back
+    replies.push(await dispatch(m, api));
+  }
+  if (!replies.length) return new Response(null, { status: 202, headers: CORS });
+  return new Response(JSON.stringify(Array.isArray(body) ? replies : replies[0]), {
+    status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...CORS },
+  });
+}
