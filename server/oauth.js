@@ -11,7 +11,7 @@
 // document"); we fetch it to learn their name and redirect URLs.
 // Access tokens are ordinary Bench API tokens of kind 'oauth' that expire.
 
-import { createSession, getSessionUser, verifyPassword, checkThrottle, bumpThrottle, clearThrottle } from './auth.js';
+import { createSession, getSessionUser, verifyPassword, checkThrottle, bumpThrottle, clearThrottle, clientIp, hit } from './auth.js';
 import { ensureSchema } from './db.js';
 import { authMethods, checkCode, sendCode } from './login.js';
 import { HttpError, all, first, json, now, randomToken, run, sha256hex } from './util.js';
@@ -118,6 +118,9 @@ async function metadataClient(db, url) {
 }
 
 async function register(c) {
+  // Anyone can register an app, so cap how many one address can make.
+  const lim = await hit(c.env.DB, 'oauth-register:' + clientIp(c), 20, 60 * 60);
+  if (lim.over) return json({ error: 'temporarily_unavailable', error_description: 'Too many registrations. Try again later.' }, 429, { ...CORS, 'retry-after': String(lim.retryAfter) });
   let b;
   try { b = await c.request.json(); } catch { return oauthError('invalid_client_metadata', 'Expected JSON'); }
   const uris = Array.isArray(b.redirect_uris) ? b.redirect_uris.filter((u) => typeof u === 'string') : [];

@@ -4,7 +4,7 @@
 // GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Until at least one of them is
 // set up, password sign-in keeps working so nobody gets locked out.
 
-import { checkThrottle, bumpThrottle, clearThrottle } from './auth.js';
+import { checkThrottle, bumpThrottle, clearThrottle, clientIp, rateLimit } from './auth.js';
 import { HttpError, b64url, bad, first, now, randomToken, run, sha256hex } from './util.js';
 
 const CODE_MINUTES = 10;
@@ -51,6 +51,8 @@ export async function checkCode(c, email, code, purpose) {
   const db = c.env.DB;
   email = String(email || '').trim().toLowerCase();
   code = String(code || '').replace(/\D/g, '');
+  // Per-code tries are capped below; this caps one address across every code and email.
+  await rateLimit(db, 'verify-ip:' + clientIp(c), 60, 15 * 60, 'code attempts');
   const row = await first(db, `SELECT * FROM login_codes WHERE email = ? AND purpose = ?`, email, purpose);
   if (!row || row.expires_at < now()) throw bad('That code has expired. Ask for a new one.');
   if (row.attempts >= MAX_TRIES) throw bad('Too many wrong tries. Ask for a new code.');

@@ -92,7 +92,7 @@ export async function checkThrottle(db, key) {
   const r = await first(db, `SELECT count, window_start FROM throttle WHERE key = ?`, key);
   const t = Math.floor(Date.now() / 1000);
   if (r && t - r.window_start < WINDOW && r.count >= LIMIT) {
-    throw new HttpError(429, 'Too many attempts. Wait 15 minutes and try again.');
+    throw new HttpError(429, 'Too many attempts. Wait 15 minutes and try again.', {}, { 'retry-after': String(Math.max(1, WINDOW - (t - r.window_start))) });
   }
 }
 
@@ -107,3 +107,30 @@ export async function bumpThrottle(db, key) {
 }
 
 export const clearThrottle = (db, key) => run(db, `DELETE FROM throttle WHERE key = ?`, key);
+
+// A simple fixed-window limiter for anything a person (or bot) could hammer:
+// uploads, captures, sign-up codes. `hit` counts one use of `key` and says whether
+// it is over `limit` for this window; the count is bumped in one statement, so
+// parallel requests can't all slip under the line.
+export async function hit(db, key, limit, windowSec) {
+  const t = Math.floor(Date.now() / 1000);
+  const r = await first(db,
+    `INSERT INTO throttle (key, count, window_start) VALUES (?, 1, ?)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN ? - window_start > ? THEN 1 ELSE count + 1 END,
+       window_start = CASE WHEN ? - window_start > ? THEN ? ELSE window_start END
+     RETURNING count, window_start`,
+    key, t, t, windowSec, t, windowSec, t);
+  return { over: r.count > limit, retryAfter: Math.max(1, r.window_start + windowSec - t) };
+}
+
+// Same, but throws a 429 with a Retry-After header.
+export async function rateLimit(db, key, limit, windowSec, what = 'requests') {
+  const { over, retryAfter } = await hit(db, key, limit, windowSec);
+  if (over) {
+    const mins = Math.ceil(retryAfter / 60);
+    throw new HttpError(429, `Too many ${what}. Try again in ${mins <= 1 ? 'a minute' : mins + ' minutes'}.`, {}, { 'retry-after': String(retryAfter) });
+  }
+}
+
+export const clientIp = (c) => c.request.headers.get('cf-connecting-ip') || 'local';
