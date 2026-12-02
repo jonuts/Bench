@@ -223,7 +223,15 @@ const V9 = [
   `ALTER TABLE tickets ADD COLUMN spec_ref TEXT NOT NULL DEFAULT ''`,
 ];
 
-const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9];
+// V10: error tracking (see server/errors.js).
+const V10 = [
+  `CREATE TABLE IF NOT EXISTS error_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, fingerprint TEXT NOT NULL UNIQUE, source TEXT NOT NULL,
+    message TEXT NOT NULL, stack TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', release TEXT,
+    count INTEGER NOT NULL DEFAULT 1, first_at TEXT NOT NULL, last_at TEXT NOT NULL, alerted_at TEXT)`,
+];
+
+const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10];
 
 let ready = false;
 

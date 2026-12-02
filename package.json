@@ -13,7 +13,8 @@
     "test:mcp": "node scripts/mcp-test.mjs",
     "test:auth": "node scripts/auth-test.mjs",
     "test:widget": "node scripts/widget-test.mjs",
-    "test:ratelimit": "node scripts/ratelimit-test.mjs"
+    "test:ratelimit": "node scripts/ratelimit-test.mjs",
+    "test:errors": "node scripts/errors-test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

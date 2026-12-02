@@ -2,6 +2,7 @@
 
 import { html, render, useEffect, useState } from 'preact';
 import { post, setUnauthorizedHandler } from './api.js';
+import './errors.js';
 import {
   getState, go, loadSession, pollPulse, refreshLists, setState, switchWorkspace, ticketsUrl, useRoute, useStore,
 } from './store.js';
