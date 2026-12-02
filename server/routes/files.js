@@ -8,6 +8,18 @@ import { recordChanges, touchTicket } from './tickets.js';
 import { HttpError, all, bad, first, id, json, notFound, now, oneOf, readJson, run, str } from '../util.js';
 
 const MAX_BYTES = 25 * 1024 * 1024;
+const QUOTA_BYTES = 1024 * 1024 * 1024; // per workspace; STORAGE_QUOTA_MB overrides it
+
+// Refuse a new file if it would take the workspace past its storage allowance.
+async function checkQuota(c, extra) {
+  const mb = Number(c.env.STORAGE_QUOTA_MB);
+  const limit = mb > 0 ? mb * 1024 * 1024 : QUOTA_BYTES;
+  const row = await first(c.env.DB, `SELECT COALESCE(SUM(size), 0) AS used FROM files WHERE workspace_id = ?`, c.ws.id);
+  if (row.used + extra > limit) {
+    const gb = limit >= 1024 * 1024 * 1024 ? `${+(limit / 1024 ** 3).toFixed(1)} GB` : `${+(limit / 1024 ** 2).toFixed(1)} MB`;
+    throw new HttpError(413, `This workspace has used its ${gb} of file storage. Delete some files to make room.`);
+  }
+}
 const PARENTS = { ticket: 'tickets', spec: 'specs', demo: 'demos' };
 const RISKY = /^(text\/html|application\/xhtml|image\/svg|text\/xml|application\/xml|application\/javascript|text\/javascript)/i;
 
@@ -64,6 +76,7 @@ export default function (route) {
     const file = form.get('file');
     if (!file || typeof file.arrayBuffer !== 'function') throw bad('No file was sent');
     if (file.size > MAX_BYTES) throw bad('Files can be up to 25 MB');
+    await checkQuota(c, file.size);
     const type = form.get('parent_type') || null;
     const pid = id(form.get('parent_id'));
     if (type && PARENTS[type]) {
@@ -262,6 +275,7 @@ export default function (route) {
       throw new HttpError(502, `Capture failed (${res.status}): ${String(msg).slice(0, 200)}`);
     }
     const buf = await res.arrayBuffer();
+    await checkQuota(c, buf.byteLength);
     const [w, h] = pngSize(buf);
     const u = new URL(url);
     const name = `${u.hostname}${u.pathname.replace(/\/$/, '').replace(/\//g, '-')}-${mobile ? 'phone' : 'desktop'}.png`;
