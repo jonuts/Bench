@@ -1,0 +1,155 @@
+// Inbox notifications (mentions, assignments, replies), plus optional
+// delivery by web push (no setup needed) and email (needs a Resend key).
+//
+// Web push is sent without a payload, so nothing has to be encrypted: the
+// service worker wakes up, asks /api/inbox what's new and shows it.
+
+import { all, b64url, first, now, run } from './util.js';
+import { targetUrl } from './hooks.js';
+
+export const NOTIFY_DEFAULTS = { push: 'mentions', email: 'off' };
+// "mentions" covers being @mentioned or assigned; "all" adds replies and closes.
+const IMPORTANT = new Set(['mention', 'assigned']);
+
+export function notifyPrefs(raw) {
+  try { return { ...NOTIFY_DEFAULTS, ...JSON.parse(raw || '{}') }; } catch { return { ...NOTIFY_DEFAULTS }; }
+}
+
+// Find @mentions of workspace members in some text. "@dana", "@Dana" and
+// "@DanaLevi" (full name without spaces) all work, Hebrew names too.
+export function findMentions(text, members) {
+  const ids = new Set();
+  const re = /(^|[^\p{L}\p{N}_.@])@([\p{L}\p{N}_.-]{2,40})/gu;
+  let m;
+  while ((m = re.exec(String(text || '')))) {
+    const w = m[2].toLowerCase().replace(/[.-]+$/, '');
+    for (const u of members) {
+      const name = u.name.toLowerCase();
+      const firstWord = name.split(/\s+/)[0];
+      if (w === firstWord || w === name.replace(/\s+/g, '') || w === u.email.toLowerCase().split('@')[0]) ids.add(u.id);
+    }
+  }
+  return [...ids];
+}
+
+export async function wsMembers(db, wsId) {
+  return all(db, `SELECT u.id, u.name, u.email, u.notify FROM workspace_members m JOIN users u ON u.id = m.user_id
+    WHERE m.workspace_id = ? AND u.disabled = 0`, wsId);
+}
+
+// Create inbox items. `items` is a list of { userId, kind }; one per person
+// (the most important kind wins). Never notifies the person acting.
+export async function notify(c, items, { targetType, targetId, commentId = null, title = '', excerpt = '', number = null }) {
+  const db = c.env.DB;
+  const actorId = c.user?.id ?? null;
+  const order = ['mention', 'assigned', 'comment', 'status'];
+  const best = new Map();
+  for (const it of items) {
+    if (!it.userId || it.userId === actorId) continue;
+    const cur = best.get(it.userId);
+    if (!cur || order.indexOf(it.kind) < order.indexOf(cur)) best.set(it.userId, it.kind);
+  }
+  if (!best.size) return;
+  const members = await wsMembers(db, c.ws.id);
+  const t = now();
+  const sent = [];
+  for (const [userId, kind] of best) {
+    const u = members.find((m) => m.id === userId);
+    if (!u) continue;
+    const row = await first(db,
+      `INSERT INTO notifications (user_id, workspace_id, kind, actor_id, target_type, target_id, comment_id, title, excerpt, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      userId, c.ws.id, kind, actorId, targetType, targetId, commentId, String(title).slice(0, 200), String(excerpt).slice(0, 280), t);
+    sent.push({ id: row.id, user: u, kind });
+  }
+  const url = targetUrl(c.url.origin, c.ws.id, targetType, targetId, number);
+  const job = Promise.all(sent.map((s) => deliver(c, s, { title, excerpt, url, number }))).catch((e) => console.error('notify', e));
+  if (c.ctx?.waitUntil) c.ctx.waitUntil(job);
+  else await job;
+}
+
+export function describe(kind, actor, ref) {
+  switch (kind) {
+    case 'mention': return `${actor} mentioned you on ${ref}`;
+    case 'assigned': return `${actor} assigned ${ref} to you`;
+    case 'comment': return `${actor} commented on ${ref}`;
+    case 'status': return `${actor} closed ${ref}`;
+    default: return `${actor} updated ${ref}`;
+  }
+}
+
+async function deliver(c, { user, kind }, { title, excerpt, url, number }) {
+  const prefs = notifyPrefs(user.notify);
+  const wants = (level) => level === 'all' || (level === 'mentions' && IMPORTANT.has(kind));
+  const actor = c.user?.name?.split(/\s+/)[0] || 'GitHub';
+  const ref = number ? `#${number} ${title}` : `“${title}”`;
+  const subject = describe(kind, actor, ref);
+  const tasks = [];
+  if (wants(prefs.push)) tasks.push(sendPushTo(c, user.id));
+  if (wants(prefs.email) && c.env.RESEND_API_KEY && c.env.EMAIL_FROM) {
+    tasks.push(sendEmail(c, user.email, `[${c.ws.name}] ${subject}`, subject, excerpt, url));
+  }
+  await Promise.all(tasks);
+}
+
+// ---------- email (Resend) ----------
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+export async function sendEmail(c, to, subject, line, excerpt, url) {
+  const html = `<div style="font:15px/1.5 -apple-system,Segoe UI,Arial,sans-serif;color:#22262b;max-width:560px">
+    <p style="margin:0 0 12px">${esc(line)}</p>
+    ${excerpt ? `<blockquote dir="auto" style="margin:0 0 16px;padding:8px 12px;border-left:3px solid #c2410c;background:#f6f6f5">${esc(excerpt)}</blockquote>` : ''}
+    <p><a href="${esc(url)}" style="display:inline-block;background:#c2410c;color:#fff;padding:8px 14px;border-radius:4px;text-decoration:none">Open in Bench</a></p>
+    <p style="color:#737980;font-size:12px">You can change these emails in Bench → Settings → Notifications.</p></div>`;
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${c.env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: c.env.EMAIL_FROM, to: [to], subject, html, text: `${line}\n\n${excerpt ? excerpt + '\n\n' : ''}${url}` }),
+    });
+    if (!res.ok) console.error('email failed', res.status, await res.text());
+  } catch (e) { console.error('email failed', e); }
+}
+
+// ---------- web push (VAPID, empty payload) ----------
+
+export async function vapidKeys(db) {
+  const row = await first(db, `SELECT value FROM settings WHERE key = 'vapid'`);
+  if (row) return JSON.parse(row.value);
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+  const priv = await crypto.subtle.exportKey('jwk', pair.privateKey);
+  const pub = b64url(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)));
+  const keys = { priv, pub };
+  await run(db, `INSERT OR IGNORE INTO settings (key, value) VALUES ('vapid', ?)`, JSON.stringify(keys));
+  // Another request may have won the race; use whatever got stored.
+  return JSON.parse((await first(db, `SELECT value FROM settings WHERE key = 'vapid'`)).value);
+}
+
+async function vapidHeader(keys, endpoint, subject) {
+  const aud = new URL(endpoint).origin;
+  const enc = (o) => b64url(new TextEncoder().encode(JSON.stringify(o)));
+  const unsigned = `${enc({ typ: 'JWT', alg: 'ES256' })}.${enc({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: subject })}`;
+  const key = await crypto.subtle.importKey('jwk', keys.priv, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(unsigned)));
+  return `vapid t=${unsigned}.${b64url(sig)}, k=${keys.pub}`;
+}
+
+export async function sendPushTo(c, userId) {
+  const db = c.env.DB;
+  const subs = await all(db, `SELECT id, endpoint FROM push_subs WHERE user_id = ?`, userId);
+  if (!subs.length) return;
+  const keys = await vapidKeys(db);
+  const subject = c.env.PUSH_CONTACT || (c.url.protocol === 'https:' ? c.url.origin : 'mailto:bench@example.com');
+  await Promise.all(subs.map(async (s) => {
+    try {
+      const res = await fetch(s.endpoint, {
+        method: 'POST',
+        headers: { authorization: await vapidHeader(keys, s.endpoint, subject), ttl: '86400', urgency: 'normal', 'content-length': '0' },
+      });
+      if (res.status === 404 || res.status === 410) await run(db, `DELETE FROM push_subs WHERE id = ?`, s.id);
+      else if (!res.ok) console.error('push failed', res.status, await res.text());
+    } catch (e) { console.error('push failed', e); }
+  }));
+}
+

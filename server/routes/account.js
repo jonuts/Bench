@@ -5,7 +5,7 @@
 import {
   bumpThrottle, checkPassword, checkThrottle, clearThrottle, createSession, destroySession, hashPassword, verifyPassword,
 } from '../auth.js';
-import { createWorkspace, getMembers, logActivity, useMemberships } from '../db.js';
+import { createWorkspace, getMembers, logActivity, useMemberships, wsKey } from '../db.js';
 import {
   HttpError, all, bad, first, forbidden, id, json, notFound, now, randomToken, readJson, run, sha256hex, str,
 } from '../util.js';
@@ -23,12 +23,13 @@ export async function sessionPayload(c) {
   const ws = c.ws;
   return {
     user: { ...c.user, role: ws?.role || 'member' },
-    workspace: ws ? { id: ws.id, name: ws.name, site_url: ws.site_url, role: ws.role } : null,
+    workspace: ws ? { id: ws.id, name: ws.name, site_url: ws.site_url, role: ws.role, key: wsKey(ws) } : null,
     workspaces: c.memberships.map((w) => ({ id: w.id, name: w.name, role: w.role })),
     members: ws ? await getMembers(c.env.DB, ws.id) : [],
     // Kept for older parts of the front end.
     settings: { workspace_name: ws?.name || '', site_url: ws?.site_url || '' },
     capture_enabled: Boolean(c.env.CF_ACCOUNT_ID && c.env.CF_API_TOKEN),
+    via_token: Boolean(c.viaToken),
     files_enabled: Boolean(c.env.FILES),
   };
 }

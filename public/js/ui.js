@@ -9,7 +9,7 @@ import {
 import { ICONS } from './icons.js';
 import { renderMarkdown } from './markdown.js';
 import { MarkupEditor, Overlay, pinsOf } from './markup.js';
-import { firstName, getState, me, member } from './store.js';
+import { activeMembers, firstName, getState, me, member } from './store.js';
 
 export function Icon({ name, size = 16, class: cls = '', title }) {
   return html`<svg class=${'icon ' + cls} width=${size} height=${size} viewBox="0 0 24 24" fill="none"
@@ -34,7 +34,8 @@ export function Avatar({ id, size = 22, showEmpty = true }) {
   return html`<span class=${'avatar c' + (m.color % 6)} style=${{ '--s': size + 'px' }} title=${m.name}>${initials(m.name)}</span>`;
 }
 
-export const nameOf = (id) => (id && me() && id === me().id ? 'You' : firstName(id));
+// Entries with no person behind them come from the GitHub integration.
+export const nameOf = (id) => (id === null || id === undefined ? 'GitHub' : me() && id === me().id ? 'You' : firstName(id));
 
 // Status glyph: a little dial that fills as work moves along.
 export function Dial({ status, size = 16 }) {
@@ -276,7 +277,8 @@ export function FileThumb({ file, onOpen, notes = false, onRemove }) {
   }
   if (!isImg) {
     return html`<span class="thumb file"><a class="file-chip" href=${`/api/files/${file.id}/raw`} target="_blank" rel="noopener">
-      <${Icon} name="paperclip" size=${14} /><span class="file-name">${file.name}</span><span class="muted">${bytes(file.size)}</span></a>
+      <${Icon} name=${/pdf/.test(file.content_type) ? 'file-text' : 'paperclip'} size=${14} /><span class="file-name">${file.name}</span><span class="muted">${bytes(file.size)}</span></a>
+      <a class="icon-btn" href=${`/api/files/${file.id}/download`} title="Download" download><${Icon} name="download" size=${14} /></a>
       ${onRemove && html`<button type="button" class="icon-btn" title="Remove" onClick=${() => onRemove(file)}><${Icon} name="x" size=${14} /></button>`}</span>`;
   }
   return html`<figure class="thumb">
@@ -319,9 +321,40 @@ export function describeChange(ch) {
     case 'title': return ['Title', ch.from, ch.to];
     case 'page_url': return ['Page', ch.from || 'none', ch.to || 'none'];
     case 'body': return ['edited the description'];
-    case 'files': return [`added ${plural(ch.to || 1, 'screen')}`];
+    case 'files': return [`added ${plural(ch.to || 1, 'file')}`];
+    case 'repeat': return ['Repeats', repeatLabel(ch.from), repeatLabel(ch.to)];
+    case 'parent': return ['Parent', ch.from ? `#${ch.from}` : 'none', ch.to ? `#${ch.to}` : 'none'];
+    case 'link': return [html`marked this as ${LINK_WORDS[ch.from] || ch.from} <a href=${'#/t/' + ch.to}>#${ch.to}</a>`];
+    case 'unlink': return [html`removed the “${LINK_WORDS[ch.from] || ch.from}” link to <a href=${'#/t/' + ch.to}>#${ch.to}</a>`];
+    case 'repeat_next': return [html`closed this round; the next one is <a href=${'#/t/' + ch.to}>#${ch.to}</a>`];
+    case 'repeat_prev': return [html`repeats <a href=${'#/t/' + ch.to}>#${ch.to}</a>`];
+    case 'moved': return [html`moved this from ${ch.from} to ${ch.to}`];
+    case 'github': return [githubLine(ch)];
     default: return [ch.field];
   }
+}
+
+export const LINK_WORDS = { blocks: 'blocking', blocked_by: 'blocked by', relates: 'related to', duplicates: 'a duplicate of', duplicated_by: 'duplicated by' };
+
+export const REPEATS = [
+  { id: '', label: 'Doesn’t repeat' },
+  { id: 'daily', label: 'Every day' },
+  { id: 'weekdays', label: 'Every workday (Sun–Thu)' },
+  { id: 'weekdays-mf', label: 'Every weekday (Mon–Fri)' },
+  { id: 'weekly', label: 'Every week' },
+  { id: 'biweekly', label: 'Every 2 weeks' },
+  { id: 'monthly', label: 'Every month' },
+  { id: 'quarterly', label: 'Every 3 months' },
+  { id: 'yearly', label: 'Every year' },
+];
+export const repeatLabel = (id) => REPEATS.find((r) => r.id === (id || ''))?.label || id;
+
+function githubLine(ch) {
+  const link = html`<a href=${ch.url} target="_blank" rel="noopener">${ch.to === 'commit' ? html`<code>${ch.ref}</code>` : `PR ${ch.ref}`}</a>`;
+  const where = ch.repo ? html` in ${ch.repo}` : '';
+  if (ch.to === 'commit') return html`mentioned this in commit ${link}${where}: <span dir="auto">${ch.title}</span>`;
+  const verb = { open: 'opened', draft: 'opened a draft', merged: 'merged', closed: 'closed' }[ch.state] || ch.state;
+  return html`${verb} ${link}${where}: <span dir="auto">${ch.title}</span>`;
 }
 
 export function Changes({ changes }) {
@@ -372,8 +405,8 @@ function CommentItem({ c, files, onChanged, onOpenFile }) {
       </header>
       ${editing
         ? html`<div class="comment-edit">
-            <textarea dir="auto" rows="4" value=${text} onInput=${(e) => setText(e.target.value)}
-              onKeyDown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); }}></textarea>
+            <${MentionArea} rows="4" value=${text} onValue=${setText}
+              onKeyDown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); }} />
             <div class="row gap"><button class="btn primary small" onClick=${save}>Save</button>
               <button class="btn ghost small" onClick=${() => setEditing(false)}>Cancel</button></div></div>`
         : html`<${Markdown} src=${c.body} />`}
@@ -381,6 +414,15 @@ function CommentItem({ c, files, onChanged, onOpenFile }) {
       ${changes.filter((ch) => ch.field !== 'files').length ? html`<p class="comment-changes"><${Changes} changes=${changes.filter((ch) => ch.field !== 'files')} /></p>` : null}
     </div>
   </article>`;
+}
+
+function eventIcon(changes) {
+  const f = changes[0]?.field;
+  if (f === 'github') return changes[0].to === 'commit' ? 'git-commit-horizontal' : changes[0].state === 'merged' ? 'git-merge' : 'git-pull-request';
+  if (f === 'link' || f === 'unlink') return 'link-2';
+  if (f === 'repeat_next' || f === 'repeat_prev' || f === 'repeat') return 'repeat';
+  if (f === 'moved') return 'arrow-right-left';
+  return 'pencil';
 }
 
 export function Thread({ items, files = [], onChanged, onOpenFile, opener }) {
@@ -394,13 +436,13 @@ export function Thread({ items, files = [], onChanged, onOpenFile, opener }) {
     ${items.map((c) => (c.body || (byComment[c.id] || []).length
       ? html`<${CommentItem} key=${c.id} c=${c} files=${byComment[c.id] || []} onChanged=${onChanged} onOpenFile=${onOpenFile} />`
       : html`<div class="event" key=${c.id} id=${'c' + c.id}>
-          <span class="event-dot"><${Icon} name="pencil" size=${11} /></span>
+          <span class="event-dot"><${Icon} name=${eventIcon(parseChanges(c.changes))} size=${11} /></span>
           <span><strong>${nameOf(c.user_id)}</strong> <${Changes} changes=${parseChanges(c.changes)} /> <${Time} iso=${c.created_at} /></span>
         </div>`))}
   </div>`;
 }
 
-export function Composer({ parentType, parentId, status, onPosted, placeholder = 'Write a comment. Paste or drop screenshots to attach them.' }) {
+export function Composer({ parentType, parentId, status, onPosted, placeholder = 'Write a comment. @name to mention, paste or drop files to attach them.' }) {
   const [body, setBody] = useState('');
   const [files, setFiles] = useState([]);
   const [uploading, setUploading] = useState(0);
@@ -422,11 +464,12 @@ export function Composer({ parentType, parentId, status, onPosted, placeholder =
     if (!body.trim() && !files.length && !newStatus) return;
     setBusy(true);
     try {
-      await post('/comments', { parent_type: parentType, parent_id: parentId, body, file_ids: files.map((f) => f.id), status: newStatus || undefined });
+      const r = await post('/comments', { parent_type: parentType, parent_id: parentId, body, file_ids: files.map((f) => f.id), status: newStatus || undefined });
       setBody('');
       setFiles([]);
       setNewStatus('');
-      onPosted?.();
+      if (r.next) toast(`Repeats: the next one is #${r.next.number}`);
+      onPosted?.(r);
     } catch (e) {
       toast(e.message, 'error');
     } finally {
@@ -436,10 +479,9 @@ export function Composer({ parentType, parentId, status, onPosted, placeholder =
   return html`<div class="composer"
     onDragOver=${(e) => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); }}
     onDrop=${(e) => { const fl = imageFilesFrom(e.dataTransfer); if (fl.length) { e.preventDefault(); e.stopPropagation(); add(fl); } }}>
-    <textarea dir="auto" rows="3" placeholder=${placeholder} value=${body}
-      onInput=${(e) => setBody(e.target.value)}
+    <${MentionArea} rows="3" placeholder=${placeholder} value=${body} onValue=${setBody} id=${'composer-' + parentType}
       onPaste=${(e) => { const fl = imageFilesFrom(e.clipboardData).filter((x) => x.type.startsWith('image/')); if (fl.length) { e.preventDefault(); e.stopPropagation(); add(fl); } }}
-      onKeyDown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }}></textarea>
+      onKeyDown=${(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); } }} />
     ${files.length || uploading ? html`<div class="thumbs small pending">
       ${files.map((f) => html`<${FileThumb} key=${f.id} file=${f} onRemove=${removeFile} />`)}
       ${uploading > 0 && html`<div class="thumb uploading"><span>Uploading…</span></div>`}
@@ -460,6 +502,62 @@ export function Composer({ parentType, parentId, status, onPosted, placeholder =
   </div>`;
 }
 
+// ---------- @mention-aware textarea ----------
+
+// What to type to mention someone: their first name, unless two people share it.
+export function mentionHandle(u) {
+  const first = u.name.split(/\s+/)[0];
+  const clash = activeMembers().some((o) => o.id !== u.id && o.name.split(/\s+/)[0].toLowerCase() === first.toLowerCase());
+  return clash ? u.name.replace(/\s+/g, '') : first;
+}
+
+export function MentionArea({ value, onValue, onKeyDown, class: cls = '', inputRef, ...rest }) {
+  const own = useRef();
+  const ref = inputRef || own;
+  const [sug, setSug] = useState(null);
+  const check = (el) => {
+    const pos = el.selectionStart;
+    const m = el.value.slice(0, pos).match(/(^|[^\p{L}\p{N}_.@])@([\p{L}\p{N}_.-]{0,30})$/u);
+    if (!m) { setSug(null); return; }
+    const q = m[2].toLowerCase();
+    const items = activeMembers().filter((u) => u.id !== me()?.id
+      && (u.name.toLowerCase().split(/\s+/).some((p) => p.startsWith(q)) || u.email.toLowerCase().startsWith(q))).slice(0, 6);
+    setSug(items.length ? { start: pos - m[2].length - 1, end: pos, items, index: 0 } : null);
+  };
+  const pick = (u) => {
+    const el = ref.current;
+    const text = '@' + mentionHandle(u) + ' ';
+    const v = value.slice(0, sug.start) + text + value.slice(sug.end);
+    onValue(v);
+    setSug(null);
+    const caret = sug.start + text.length;
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caret, caret); });
+  };
+  const keys = (e) => {
+    if (sug) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const n = sug.items.length;
+        setSug({ ...sug, index: (sug.index + (e.key === 'ArrowDown' ? 1 : n - 1)) % n });
+        return;
+      }
+      if ((e.key === 'Enter' && !e.metaKey && !e.ctrlKey) || e.key === 'Tab') { e.preventDefault(); pick(sug.items[sug.index]); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSug(null); return; }
+    }
+    onKeyDown?.(e);
+  };
+  return html`<div class=${'mention-wrap ' + cls}>
+    <textarea ref=${ref} dir="auto" value=${value} ...${rest}
+      onInput=${(e) => { onValue(e.target.value); check(e.target); }}
+      onKeyDown=${keys} onClick=${(e) => check(e.target)} onBlur=${() => setTimeout(() => setSug(null), 150)}></textarea>
+    ${sug && html`<ul class="mention-menu" role="listbox">
+      ${sug.items.map((u, i) => html`<li key=${u.id} role="option" aria-selected=${i === sug.index}
+        class=${i === sug.index ? 'on' : ''} onMouseDown=${(e) => { e.preventDefault(); pick(u); }}>
+        <${Avatar} id=${u.id} size=${20} /><span>${u.name}</span><span class="muted small">@${mentionHandle(u)}</span></li>`)}
+    </ul>`}
+  </div>`;
+}
+
 // ---------- selects ----------
 
 export function MemberOptions({ none = 'Nobody' }) {
@@ -467,11 +565,11 @@ export function MemberOptions({ none = 'Nobody' }) {
   return html`<option value="">${none}</option>${list.map((m) => html`<option value=${m.id}>${m.id === me()?.id ? `${m.name} (you)` : m.name}</option>`)}`;
 }
 export function MilestoneOptions({ none = 'No milestone', current }) {
-  const list = getState().milestones.filter((m) => !m.completed_at || m.id === current);
+  const list = getState().milestones.filter((m) => (!m.completed_at && !m.archived_at) || m.id === current);
   return html`<option value="">${none}</option>${list.map((m) => html`<option value=${m.id}>${m.title}</option>`)}`;
 }
 export function SpecOptions({ none = 'No spec', current }) {
-  const list = getState().specs.filter((s) => s.status !== 'shipped' || s.id === current);
+  const list = getState().specs.filter((s) => (s.status !== 'shipped' && !s.archived_at) || s.id === current);
   return html`<option value="">${none}</option>${list.map((s) => html`<option value=${s.id}>${s.title}</option>`)}`;
 }
 

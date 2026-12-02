@@ -51,9 +51,13 @@ export function MilestonesPage() {
     if (!confirm(`Delete “${m.title}”? Its tickets stay, without a milestone.`)) return;
     try { await del(`/milestones/${m.id}`); refreshMilestones(); } catch (e) { toast(e.message, 'error'); }
   };
+  const archive = async (m) => {
+    try { await patch(`/milestones/${m.id}`, { archived: !m.archived_at }); refreshMilestones(); toast(m.archived_at ? 'Restored' : 'Archived. Find it at the bottom of this page.'); } catch (e) { toast(e.message, 'error'); }
+  };
   const today = new Date().toISOString().slice(0, 10);
-  const open = st.milestones.filter((m) => !m.completed_at);
-  const done = st.milestones.filter((m) => m.completed_at);
+  const open = st.milestones.filter((m) => !m.completed_at && !m.archived_at);
+  const done = st.milestones.filter((m) => m.completed_at && !m.archived_at);
+  const archived = st.milestones.filter((m) => m.archived_at);
 
   const item = (m) => {
     if (editing === m.id) {
@@ -77,7 +81,8 @@ export function MilestonesPage() {
       <div class="row gap milestone-tools">
         <a class="btn ghost small" href=${'#' + ticketsUrl(`milestone:${m.id}`, { mode: 'board' })}><${Icon} name="kanban" size=${14} /> Board</a>
         <button class="btn ghost small" onClick=${() => setEditing(m.id)}><${Icon} name="pencil" size=${14} /> Edit</button>
-        <button class="btn ghost small" onClick=${() => toggle(m)}><${Icon} name=${m.completed_at ? 'undo-2' : 'check'} size=${14} /> ${m.completed_at ? 'Reopen' : 'Mark complete'}</button>
+        ${!m.archived_at && html`<button class="btn ghost small" onClick=${() => toggle(m)}><${Icon} name=${m.completed_at ? 'undo-2' : 'check'} size=${14} /> ${m.completed_at ? 'Reopen' : 'Mark complete'}</button>`}
+        <button class="btn ghost small" onClick=${() => archive(m)}><${Icon} name=${m.archived_at ? 'archive-restore' : 'archive'} size=${14} /> ${m.archived_at ? 'Restore' : 'Archive'}</button>
         <button class="btn ghost danger small" onClick=${() => remove(m)}><${Icon} name="trash-2" size=${14} /> Delete</button>
       </div>
     </li>`;
@@ -94,6 +99,7 @@ export function MilestonesPage() {
     ${loading && !st.milestones.length ? html`<${Loading} />` : !st.milestones.length && !adding ? html`
       <${Empty} title="No milestones yet" icon="flag"><p>Try one for your next release, like “Brand pages v2”.</p><//>`
       : html`<ul class="milestones">${open.map(item)}</ul>
-        ${done.length ? html`<details class="done-milestones"><summary>${done.length} completed</summary><ul class="milestones">${done.map(item)}</ul></details>` : null}`}
+        ${done.length ? html`<details class="done-milestones"><summary>${done.length} completed</summary><ul class="milestones">${done.map(item)}</ul></details>` : null}
+        ${archived.length ? html`<details class="done-milestones"><summary>${archived.length} archived</summary><ul class="milestones">${archived.map(item)}</ul></details>` : null}`}
   </div>`;
 }

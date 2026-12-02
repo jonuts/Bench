@@ -99,3 +99,5 @@ export const CLOSED = ['done', 'wontdo'];
 export const KINDS = ['feedback', 'bug', 'feature', 'task'];
 export const PRIORITIES = ['urgent', 'high', 'normal', 'low'];
 export const SPEC_STATUSES = ['draft', 'review', 'agreed', 'shipped'];
+export const REPEATS = ['daily', 'weekdays', 'weekdays-mf', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'];
+export const LINK_KINDS = ['blocks', 'relates', 'duplicates'];

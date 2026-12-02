@@ -137,6 +137,9 @@ export function DemosPage({ route }) {
   const st = useStore();
   const { data, error, loading, reload } = useAsync(() => get('/demos').then((r) => r.demos), [st.tick]);
   const [creating, setCreating] = useState(route.query.get('new') === '1');
+  const [showArchived, setShowArchived] = useState(false);
+  const archivedCount = (data || []).filter((x) => x.archived_at).length;
+  const shown = (data || []).filter((x) => (showArchived ? x.archived_at : !x.archived_at));
   useEffect(() => { document.title = 'Demos · Bench'; refreshSpecs().catch(() => {}); }, []);
   return html`<div class="page demos-page">
     <header class="page-head">
@@ -146,10 +149,10 @@ export function DemosPage({ route }) {
     </header>
     <p class="page-lead">Prototype a feature in HTML and look at it on a phone, tablet and desktop before anyone builds it.</p>
     <${ErrorNote} error=${error} retry=${reload} />
-    ${loading && !data ? html`<${Loading} />` : !data?.length ? html`
+    ${loading && !data ? html`<${Loading} />` : !shown.length && !archivedCount ? html`
       <${Empty} title="No demos yet" icon="app-window"><p>${settings().site_url ? 'Start from the site template to get the real header, fonts and styles.' : 'Start from a blank page, or add a website in Settings to get site templates.'}</p><//>`
       : html`<div class="list">
-          ${data.map((d) => html`<a class="srow" href=${'#/demos/' + d.id} key=${d.id}>
+          ${shown.map((d) => html`<a class="srow" href=${'#/demos/' + d.id} key=${d.id}>
             <span class="demo-device"><${Icon} name=${(DEVICES.find((x) => x.id === d.device) || DEVICES[2]).icon} size=${16} /></span>
             <span class="srow-title" dir="auto">${d.title}</span>
             <span class="srow-meta">
@@ -159,6 +162,8 @@ export function DemosPage({ route }) {
             <span class="trow-time">${nameOf(d.updated_by)}, <${Time} iso=${d.updated_at} /></span>
           </a>`)}
         </div>`}
+    ${archivedCount ? html`<p class="archived-toggle"><button class="link-btn small" onClick=${() => setShowArchived(!showArchived)}>
+      <${Icon} name="archive" size=${13} /> ${showArchived ? 'Back to current demos' : `${archivedCount} archived`}</button></p>` : null}
     ${creating && html`<${NewDemo} specId=${route.query.get('spec')} onClose=${() => setCreating(false)} />`}
   </div>`;
 }
@@ -315,6 +320,9 @@ export function DemoPage({ id }) {
       ${spec && html`<a class="link-btn small" href=${'#/specs/' + spec.id}>Open spec</a>`}
       <span class="grow"></span>
       <button class="btn ghost small" onClick=${duplicate}><${Icon} name="copy" size=${14} /> Duplicate</button>
+      <button class="btn ghost small" onClick=${async () => {
+        try { const r = await patch(`/demos/${id}`, { archived: !d.archived_at }); setData((x) => ({ ...x, demo: { ...x.demo, archived_at: r.demo.archived_at } })); toast(d.archived_at ? 'Restored' : 'Archived'); } catch (e) { toast(e.message, 'error'); }
+      }}><${Icon} name=${d.archived_at ? 'archive-restore' : 'archive'} size=${14} /> ${d.archived_at ? 'Restore' : 'Archive'}</button>
       <button class="btn ghost danger small" onClick=${remove}><${Icon} name="trash-2" size=${14} /> Delete</button>
     </div>
     <section class="block demo-discussion">

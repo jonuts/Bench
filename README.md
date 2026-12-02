@@ -33,7 +33,32 @@ and R2 (images), all on the free tier.
   so mockups look like the real thing. Demos run sandboxed and autosave.
 - **Milestones** with progress bars.
 - **Activity** feed with an unread badge, and unread dots on tickets your partner
-  changed since you last opened them. No email or push notifications.
+  changed since you last opened them.
+- **Subtasks**: break a ticket into smaller tickets, with a progress bar on the parent.
+- **Links** between tickets: *blocks / blocked by*, *related to* and *duplicate of*.
+  Blocked tickets are marked everywhere until the blocker closes; marking a duplicate closes it.
+- **Recurring tickets**: daily, workdays (Sun–Thu or Mon–Fri), weekly, every 2 weeks,
+  monthly, quarterly or yearly. Closing one creates the next, with its checklist unticked.
+- **Templates** for the New ticket form (Bug report, Page feedback and Feature to start;
+  edit them in Settings, or save any ticket as one).
+- **Bulk edit**: select tickets (hover a row, or press X) and change status, assignee,
+  priority, milestone or tags, move or delete them all at once.
+- **Calendar**: tickets on their due dates by month; drag to reschedule, or drag in from
+  “No due date”. Milestones show on their target dates. On phones it’s an agenda list.
+- **My work**: every open ticket assigned to you, across all your workspaces, by due date.
+- **@mentions and Inbox**: `@dana` in a comment or description notifies her. The Inbox
+  collects mentions, assignments, and comments on or closes of tickets you opened or own,
+  from every workspace.
+- **Push notifications** on phones and computers (no setup), and optional **email**.
+- **Install as an app** on a phone or computer, with recent pages readable offline.
+- **Command menu** (Ctrl/⌘ K) and **keyboard shortcuts** everywhere (press ? to see them).
+- **Archive** old milestones, specs and demos to keep lists short.
+- **Move tickets** to another workspace (with comments and files).
+- **GitHub**: `LTL-12` in a commit, pull request or branch links it to ticket #12;
+  `Fixes LTL-12` closes it on merge.
+- **API tokens** and **webhooks** (Slack and Discord work out of the box).
+- **Import** a Bench backup or a CSV from a spreadsheet, Trello, Asana, Jira and so on.
+- Files of any type on tickets and comments, not just images.
 - **Checklists**: `- [ ] step` in a ticket description becomes a box you can tick.
 - Hebrew works everywhere (text direction is detected per paragraph).
 - **Send to Bench** bookmarklet (in Settings): one click on any page of your site
@@ -135,6 +160,86 @@ The Workers Free plan includes 10 minutes of browser time a day (at most one cap
 - Want a second lock? Put the site behind Cloudflare Access (Zero Trust → Access →
   Applications), free for up to 50 people.
 
+## Notifications
+
+**Inbox** works on its own. **Push notifications** need no setup either: each person turns
+them on in Settings → Notifications, once per device. On iPhone and iPad, first add Bench
+to the home screen (Share → Add to Home Screen), open it from there, then turn them on.
+
+**Email** (optional) goes through [Resend](https://resend.com) (free for 3,000 emails a
+month). Verify your domain in Resend, make an API key, then:
+
+```sh
+npx wrangler pages secret put RESEND_API_KEY
+npx wrangler pages secret put EMAIL_FROM       # e.g. Bench <bench@microbrands.store>
+npm run deploy
+```
+
+Then each person picks what to get by email in Settings → Notifications.
+
+## GitHub
+
+Settings → GitHub → **Connect GitHub** shows a webhook URL and secret. In each repository:
+Settings → Webhooks → Add webhook, paste both, content type `application/json`, and pick the
+*Pushes* and *Pull requests* events.
+
+Each workspace has a short key (Lug to Lug is `LTL`; change it in Settings). Then:
+
+- `LTL-12` anywhere in a commit message, pull request title or description links it to #12.
+- An open pull request moves the ticket to **Review**.
+- `Fixes LTL-12` (or closes / resolves) closes the ticket when the commit lands on the
+  default branch or the pull request is merged. So does a branch named `ltl-12-…`.
+
+## API
+
+Make a token in Settings → API tokens and send it as `Authorization: Bearer <token>`.
+A token acts as you, in every workspace you’re in; pick one with `?ws=<id>` (shown in
+Settings). Tokens can’t make other tokens or change notification settings.
+
+```sh
+B=https://benchpm.pages.dev/api; T="Authorization: Bearer bench_…"
+curl -H "$T" "$B/tickets?ws=1&q=status:open assignee:me"            # search, same syntax as the app
+curl -H "$T" "$B/tickets/12?ws=1"                                    # one ticket, timeline, subtasks, links
+curl -H "$T" -X POST "$B/tickets?ws=1" -H 'content-type: application/json' \
+     -d '{"title":"From a script","kind":"task","tags":"ops","due_date":"2026-12-31"}'
+curl -H "$T" -X PATCH "$B/tickets/12?ws=1" -H 'content-type: application/json' -d '{"status":"done"}'
+curl -H "$T" -X POST "$B/comments?ws=1" -H 'content-type: application/json' \
+     -d '{"parent_type":"ticket","parent_id":<ticket id from GET>,"body":"Deployed"}'
+curl -H "$T" "$B/mywork"                                             # your open tickets, all workspaces
+```
+
+Useful endpoints: `GET/POST /tickets`, `GET/PATCH/DELETE /tickets/:number`,
+`POST /tickets/:number/links`, `POST /tickets/:number/move`, `POST /tickets/bulk`,
+`POST /comments`, `GET /milestones`, `GET /specs`, `GET /inbox`, `GET /export`, `POST /import`.
+Ticket fields: `title, body, kind, status, priority, assignee_id, milestone_id, spec_id, tags,
+due_date, page_url, repeat, parent_number`.
+
+## Webhooks
+
+Settings → Webhooks posts every change in a workspace to a URL. Slack incoming-webhook and
+Discord webhook URLs get a readable message. Anything else gets JSON like
+
+```json
+{ "event": "ticket.commented", "workspace": { "id": 1, "name": "Lug to Lug" },
+  "actor": { "id": 2, "name": "Dana" },
+  "target": { "type": "ticket", "id": 40, "number": 12, "title": "Header wraps", "url": "https://…/#/t/12?ws=1" },
+  "data": { "excerpt": "Fixed on staging" }, "created_at": "2026-12-02T08:00:00.000Z" }
+```
+
+with an `X-Bench-Signature: sha256=<hex>` header: the HMAC-SHA256 of the body using the
+webhook’s secret (Copy secret in Settings).
+
+## Import
+
+Settings → Import adds to the current workspace (nothing is replaced):
+
+- a **Bench backup** (`.json` from Download backup): tickets, comments, subtasks, links,
+  milestones, specs with revisions, demos, views and templates. Ticket numbers are kept when
+  the workspace is empty. Images aren’t in backups.
+- a **CSV** with a `title` column, plus any of `description`, `status`, `type`, `priority`,
+  `assignee` (email or name), `tags`, `due`, `url`. Exports from Trello, Asana, Jira,
+  Linear and spreadsheets mostly work as they are.
+
 ## Backups
 
 Settings → **Download backup** gives a JSON file of everything except image bytes.
@@ -148,18 +253,26 @@ public/              static front end (served as is)
   js/main.js         shell, sidebar, routes
   js/views/*.js      one file per page
   js/markup.js       screenshot markup editor
-  js/ui.js           shared components
+  js/ui.js           shared components (incl. the @mention text box)
+  sw.js              service worker: offline reading, install, push
+  manifest.webmanifest, icons/
   vendor/            Preact + htm, marked, DOMPurify
 functions/api/[[path]].js   sends every /api request to server/app.js
 server/
   app.js             router, CSRF check, sign-in check
   db.js              schema (created automatically on first request)
   query.js           the search syntax
-  routes/*.js        tickets, files, specs and demos, account, misc
+  routes/*.js        tickets, relations (links, bulk, move, templates, my work),
+                     integrations (inbox, push, tokens, webhooks, GitHub, import),
+                     files, specs and demos, account, misc
+  notify.js          inbox items, web push, email
+  hooks.js           outgoing webhooks
 scripts/setup.mjs    the one-time Cloudflare setup
 ```
 
 To change the database later, add a new entry to `MIGRATIONS` in `server/db.js`.
+If you add a front-end file, add it to `SHELL` in `public/sw.js` (and bump `VERSION`)
+so it’s available offline.
 
 Icons are from Lucide (ISC licence). Fonts are Barlow Condensed (headings) and Barlow
 (everything else), loaded from Google Fonts. The palette is graphite ink on cool grey

@@ -7,6 +7,8 @@
 //   milestone:"Launch"  milestone:none   spec:4   spec:none
 //   priority:high,urgent   by:me   due:overdue|soon|none   unread:yes
 //   page:/brands   #12   sort:updated|created|oldest|priority|due|title
+//   parent:12  parent:none  blocked:yes  repeat:yes  has:subtasks|files|links|github
+//   due:2026-12  (a month)  due:2026-12-01..2026-12-31  (a range)
 //
 // A leading "-" negates a filter. Values with spaces go in quotes.
 
@@ -30,7 +32,12 @@ const KEY_ALIASES = {
   milestone: 'milestone', ms: 'milestone',
   spec: 'spec', priority: 'priority', pri: 'priority',
   due: 'due', unread: 'unread', page: 'page', url: 'page', sort: 'sort', order: 'sort',
+  parent: 'parent', sub: 'parent', blocked: 'blocked', repeat: 'repeat', recurring: 'repeat', has: 'has',
 };
+
+const BLOCKED = `EXISTS (SELECT 1 FROM ticket_links l JOIN tickets b ON b.id = l.from_id
+  WHERE l.to_id = t.id AND l.kind = 'blocks' AND b.status NOT IN ('done','wontdo'))`;
+const yes = (v) => !/^(no|false|0|none)$/i.test(v);
 
 const SORTS = {
   updated: 't.updated_at DESC',
@@ -101,6 +108,11 @@ export function parseQuery(q, { me, users }) {
     }
     switch (key) {
       case 'status': {
+        // is:blocked / is:subtask / is:recurring read naturally, so allow them.
+        const lv = val.toLowerCase();
+        if (lv === 'blocked') { add(tok.neg, BLOCKED); break; }
+        if (lv === 'subtask') { add(tok.neg, 't.parent_id IS NOT NULL'); break; }
+        if (lv === 'recurring' || lv === 'repeating') { add(tok.neg, `t.repeat != ''`); break; }
         let values = [];
         let isAll = false;
         for (const v of list(val)) {
@@ -158,6 +170,37 @@ export function parseQuery(q, { me, users }) {
         else if (v === 'today') add(tok.neg, `t.due_date = date('now')`);
         else if (v === 'none') add(tok.neg, `t.due_date IS NULL`);
         else if (v === 'any' || v === 'yes') add(tok.neg, `t.due_date IS NOT NULL`);
+        else if (/^\d{4}-\d{2}$/.test(v)) add(tok.neg, `substr(t.due_date, 1, 7) = ?`, v);
+        else if (/^\d{4}-\d{2}-\d{2}$/.test(v)) add(tok.neg, `t.due_date = ?`, v);
+        else {
+          const r = v.match(/^(\d{4}-\d{2}-\d{2})\.\.(\d{4}-\d{2}-\d{2})$/);
+          if (r) add(tok.neg, `t.due_date BETWEEN ? AND ?`, r[1], r[2]);
+        }
+        break;
+      }
+      case 'parent': {
+        const v = val.replace(/^#/, '').toLowerCase();
+        if (/^(none|no|top)$/.test(v)) add(tok.neg, 't.parent_id IS NULL');
+        else if (/^(any|yes)$/.test(v)) add(tok.neg, 't.parent_id IS NOT NULL');
+        else if (/^\d+$/.test(v)) add(tok.neg, `t.parent_id IN (SELECT p.id FROM tickets p WHERE p.workspace_id = t.workspace_id AND p.number = ?)`, Number(v));
+        break;
+      }
+      case 'blocked':
+        add(tok.neg !== !yes(val), BLOCKED);
+        break;
+      case 'repeat':
+        add(tok.neg !== !yes(val), `t.repeat != ''`);
+        break;
+      case 'has': {
+        const map = {
+          subtasks: 'EXISTS (SELECT 1 FROM tickets s WHERE s.parent_id = t.id)',
+          files: `EXISTS (SELECT 1 FROM files f WHERE f.parent_type = 'ticket' AND f.parent_id = t.id)`,
+          screens: `EXISTS (SELECT 1 FROM files f WHERE f.parent_type = 'ticket' AND f.parent_id = t.id)`,
+          links: 'EXISTS (SELECT 1 FROM ticket_links l WHERE l.from_id = t.id OR l.to_id = t.id)',
+          github: 'EXISTS (SELECT 1 FROM ticket_refs g WHERE g.ticket_id = t.id)',
+          due: 't.due_date IS NOT NULL',
+        };
+        for (const v of list(val)) if (map[v]) add(tok.neg, map[v]);
         break;
       }
       case 'unread': {

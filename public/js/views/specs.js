@@ -61,7 +61,9 @@ export function SpecsPage() {
       go(`/specs/${r.spec.id}?edit=1`);
     } catch (e) { toast(e.message, 'error'); }
   };
-  const list = st.specs.filter((s) => !filter || s.title.toLowerCase().includes(filter.toLowerCase()));
+  const [showArchived, setShowArchived] = useState(false);
+  const archivedCount = st.specs.filter((s) => s.archived_at).length;
+  const list = st.specs.filter((s) => (showArchived ? s.archived_at : !s.archived_at) && (!filter || s.title.toLowerCase().includes(filter.toLowerCase())));
 
   return html`<div class="page specs-page">
     <header class="page-head">
@@ -88,6 +90,8 @@ export function SpecsPage() {
             <span class="trow-time">rev ${s.version}, <${Time} iso=${s.updated_at} /></span>
           </a>`)}
         </div>`}
+    ${archivedCount ? html`<p class="archived-toggle"><button class="link-btn small" onClick=${() => setShowArchived(!showArchived)}>
+      <${Icon} name="archive" size=${13} /> ${showArchived ? 'Back to current specs' : `${archivedCount} archived`}</button></p>` : null}
   </div>`;
 }
 
@@ -338,7 +342,11 @@ export function SpecPage({ id, route }) {
         opener=${{ user_id: spec.created_by, at: spec.created_at, text: 'started this spec' }} />
       <${Composer} parentType="spec" parentId=${spec.id} onPosted=${reload} />
     </section>
-    <p class="page-foot"><button class="btn ghost danger small" onClick=${remove}><${Icon} name="trash-2" size=${14} /> Delete spec</button></p>
+    <p class="page-foot row gap">
+      <button class="btn ghost small" onClick=${async () => {
+        try { await patch(`/specs/${spec.id}`, { archived: !spec.archived_at }); await refreshSpecs(); reload(); toast(spec.archived_at ? 'Restored' : 'Archived. It’s hidden from the Specs list and pickers.'); } catch (e) { toast(e.message, 'error'); }
+      }}><${Icon} name=${spec.archived_at ? 'archive-restore' : 'archive'} size=${14} /> ${spec.archived_at ? 'Restore from archive' : 'Archive spec'}</button>
+      <button class="btn ghost danger small" onClick=${remove}><${Icon} name="trash-2" size=${14} /> Delete spec</button></p>
     ${markupEl}
   </div>`;
 }

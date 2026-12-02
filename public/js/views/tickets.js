@@ -3,14 +3,15 @@
 import { html, useEffect, useRef, useState } from 'preact';
 import { del, get, patch, post } from '../api.js';
 import {
-  BOARD_STATUSES, dueInfo, isClosed, parseQuickAdd, plural, statusLabel, stripStatus,
+  BOARD_STATUSES, PRIORITIES, STATUSES, dueInfo, isClosed, parseQuickAdd, plural, statusLabel, stripStatus,
 } from '../format.js';
 import {
-  activeMembers, go, me, pref, refreshViews, setPref, ticketsUrl, useStore,
+  activeMembers, go, me, pref, refreshMilestones, refreshViews, setPref, ticketsUrl, useStore, workspace,
 } from '../store.js';
 import {
-  Avatar, Dial, Empty, ErrorNote, Icon, KindIcon, Loading, Priority, Time, toast, useAsync,
+  Avatar, Dial, Empty, ErrorNote, Icon, KindIcon, Loading, MemberOptions, MilestoneOptions, Priority, Time, repeatLabel, toast, useAsync,
 } from '../ui.js';
+import { CalendarView } from './calendar.js';
 
 const EXAMPLES = [
   ['status:open', 'Everything not done'],
@@ -23,6 +24,11 @@ const EXAMPLES = [
   ['priority:high,urgent', 'Commas mean “either”'],
   ['due:overdue', 'Also: soon, today, none'],
   ['unread:yes', 'Changed since you last looked'],
+  ['is:blocked', 'Waiting on another open ticket'],
+  ['parent:12', 'Subtasks of #12 (parent:none for top level)'],
+  ['repeat:yes', 'Recurring tickets'],
+  ['has:github', 'Also: subtasks, files, links'],
+  ['due:2026-12', 'Due in a month, or a range 2026-12-01..2026-12-31'],
   ['page:/brands', 'Page URL contains'],
   ['by:me', 'Opened by you'],
   ['sort:priority', 'Also: updated, created, oldest, due, title'],
@@ -84,23 +90,90 @@ function QuickAdd({ status, onAdded, autoFocus, onCancel, compact }) {
   </div>`;
 }
 
-function TicketRow({ t }) {
+function Chips({ t }) {
+  return html`
+    ${t.blocked_by_open ? html`<span class="chip blocked" title="Waiting on another open ticket"><${Icon} name="ban" size=${12} />Blocked</span>` : null}
+    ${t.parent_number ? html`<span class="chip sub" title=${`Subtask of #${t.parent_number}`}><${Icon} name="corner-down-right" size=${12} />#${t.parent_number}</span>` : null}
+    ${t.sub_total ? html`<span class="chip" title=${`${t.sub_done} of ${t.sub_total} subtasks closed`}><${Icon} name="list-checks" size=${12} />${t.sub_done}/${t.sub_total}</span>` : null}
+    ${t.repeat ? html`<span class="chip" title=${repeatLabel(t.repeat)}><${Icon} name="repeat" size=${12} /></span>` : null}`;
+}
+
+function TicketRow({ t, selected, onSelect, cursor, selecting }) {
   const due = dueInfo(t.due_date, t.status);
   const tags = t.tags ? t.tags.split(' ') : [];
-  return html`<a class=${'trow' + (t.unread ? ' unread' : '') + (isClosed(t.status) ? ' closed' : '')} href=${'#/t/' + t.number}>
-    <span class="trow-status">${t.unread ? html`<span class="unread-dot" title="Changed since you last looked"></span>` : null}<${Dial} status=${t.status} /></span>
+  return html`<a class=${'trow' + (t.unread ? ' unread' : '') + (isClosed(t.status) ? ' closed' : '') + (selected ? ' selected' : '') + (cursor ? ' cursor' : '') + (selecting ? ' selecting' : '')}
+    href=${'#/t/' + t.number} data-number=${t.number}>
+    <span class="trow-status">
+      <span class="trow-check" role="checkbox" aria-checked=${selected} aria-label=${`Select #${t.number}`} tabindex="-1"
+        onClick=${(e) => { e.preventDefault(); e.stopPropagation(); onSelect(t.number, e.shiftKey); }}>
+        ${selected ? html`<${Icon} name="check" size=${12} />` : null}</span>
+      ${t.unread ? html`<span class="unread-dot" title="Changed since you last looked"></span>` : null}<${Dial} status=${t.status} /></span>
     <span class="trow-num">${t.number}</span>
     <span class="trow-title"><${KindIcon} kind=${t.kind} /><span dir="auto">${t.title}</span></span>
     <span class="trow-meta">
+      <${Chips} t=${t} />
       <${Priority} priority=${t.priority} />
       ${tags.slice(0, 3).map((tag) => html`<span class="tag" key=${tag}>${tag}</span>`)}
       ${due && html`<span class=${'due' + (due.overdue ? ' overdue' : '')}>${due.overdue ? 'Overdue, ' + due.label.toLowerCase() : due.label}</span>`}
-      ${t.file_count ? html`<span class="meta-count" title=${plural(t.file_count, 'screen')}><${Icon} name="image" size=${13} />${t.file_count}</span>` : null}
+      ${t.file_count ? html`<span class="meta-count" title=${plural(t.file_count, 'file')}><${Icon} name="paperclip" size=${13} />${t.file_count}</span>` : null}
       ${t.comment_count ? html`<span class="meta-count" title=${plural(t.comment_count, 'comment')}><${Icon} name="message-square" size=${13} />${t.comment_count}</span>` : null}
     </span>
     <span class="trow-who"><${Avatar} id=${t.assignee_id} size=${22} showEmpty=${false} /></span>
     <span class="trow-time"><${Time} iso=${t.updated_at} /></span>
   </a>`;
+}
+
+// The bar that appears when tickets are selected.
+function BulkBar({ numbers, onDone, onClear }) {
+  const st = useStore();
+  const [busy, setBusy] = useState(false);
+  const others = (st.session.workspaces || []).filter((w) => w.id !== workspace()?.id);
+  const apply = async (body, msg) => {
+    setBusy(true);
+    try {
+      const r = await post('/tickets/bulk', { numbers, ...body });
+      toast(msg(r.count) + (r.next ? `. ${plural(r.next, 'repeating ticket')} rolled over.` : ''));
+      refreshViews();
+      onDone();
+    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
+  const set = (field, label) => (e) => {
+    const v = e.target.value;
+    e.target.value = '__';
+    if (v === '__') return;
+    const value = ['assignee_id', 'milestone_id'].includes(field) ? (v ? Number(v) : null) : v;
+    apply({ set: { [field]: value } }, (n) => `${label} changed on ${plural(n, 'ticket')}`);
+  };
+  const tags = (mode) => {
+    const v = prompt(mode === 'add' ? 'Add tags (space separated)' : 'Remove tags (space separated)', '');
+    if (!v || !v.trim()) return;
+    apply({ [mode === 'add' ? 'add_tags' : 'remove_tags']: v }, (n) => `Tags updated on ${plural(n, 'ticket')}`);
+  };
+  return html`<div class="bulk-bar" role="toolbar" aria-label="Edit selected tickets">
+    <strong>${plural(numbers.length, 'ticket')}</strong>
+    <select disabled=${busy} onChange=${set('status', 'Status')} aria-label="Set status"><option value="__">Status…</option>
+      ${STATUSES.map((x) => html`<option value=${x.id}>${x.label}</option>`)}</select>
+    <select disabled=${busy} onChange=${set('assignee_id', 'Assignee')} aria-label="Set assignee"><option value="__">Assignee…</option><${MemberOptions} /></select>
+    <select disabled=${busy} onChange=${set('priority', 'Priority')} aria-label="Set priority"><option value="__">Priority…</option>
+      ${PRIORITIES.map((x) => html`<option value=${x.id}>${x.label}</option>`)}</select>
+    <select disabled=${busy} onChange=${set('milestone_id', 'Milestone')} aria-label="Set milestone"><option value="__">Milestone…</option><${MilestoneOptions} /></select>
+    <span class="menu-wrap"><button class="btn small" disabled=${busy} onClick=${() => tags('add')}><${Icon} name="tag" size=${14} /> Tag</button></span>
+    <button class="btn small ghost" disabled=${busy} onClick=${() => tags('remove')}>Untag</button>
+    ${others.length ? html`<select disabled=${busy} aria-label="Move to workspace" onChange=${(e) => {
+      const v = Number(e.target.value);
+      e.target.value = '';
+      if (!v) return;
+      const name = others.find((w) => w.id === v)?.name;
+      if (confirm(`Move ${plural(numbers.length, 'ticket')} to ${name}? They get new numbers there; milestone, spec and links are dropped.`)) {
+        apply({ move_to: v }, (n) => `Moved ${plural(n, 'ticket')} to ${name}`);
+      }
+    }}><option value="">Move to…</option>${others.map((w) => html`<option value=${w.id}>${w.name}</option>`)}</select>` : null}
+    <button class="btn small ghost danger" disabled=${busy} onClick=${() => {
+      if (confirm(`Delete ${plural(numbers.length, 'ticket')}? Their comments and files go too. This can’t be undone.`)) apply({ delete: true }, (n) => `Deleted ${plural(n, 'ticket')}`);
+    }}><${Icon} name="trash-2" size=${14} /> Delete</button>
+    <span class="grow"></span>
+    <button class="btn small ghost" onClick=${onClear}>Clear <kbd>Esc</kbd></button>
+  </div>`;
 }
 
 function Card({ t, onDragStart, onDragEnd, dragging }) {
@@ -115,6 +188,7 @@ function Card({ t, onDragStart, onDragEnd, dragging }) {
       <span class="card-num">${t.unread ? html`<span class="unread-dot"></span>` : null}<${KindIcon} kind=${t.kind} size=${13} />${t.number}</span>
       <${Priority} priority=${t.priority} />
       ${due && html`<span class=${'due' + (due.overdue ? ' overdue' : '')}>${due.label.replace('Due ', '')}</span>`}
+      <${Chips} t=${t} />
       ${t.comment_count ? html`<span class="meta-count"><${Icon} name="message-square" size=${12} />${t.comment_count}</span>` : null}
       <span class="grow"></span>
       <${Avatar} id=${t.assignee_id} size=${20} showEmpty=${false} />
@@ -215,16 +289,66 @@ export function TicketsPage({ route }) {
 
   const fetchQ = mode === 'board' ? stripStatus(q) : q;
   const { data, error, loading, reload, setData } = useAsync(
-    () => get('/tickets?q=' + encodeURIComponent(fetchQ)).then((r) => r.tickets), [fetchQ, st.tick]);
+    () => (mode === 'calendar' ? Promise.resolve([]) : get('/tickets?q=' + encodeURIComponent(fetchQ)).then((r) => r.tickets)), [fetchQ, st.tick, mode]);
+  const [selected, setSelected] = useState([]);
+  const [selectMode, setSelectMode] = useState(false);
+  const [cursor, setCursor] = useState(-1);
+  const lastPick = useRef(null);
+  useEffect(() => { setSelected([]); setSelectMode(false); setCursor(-1); }, [q, mode, st.session.workspace?.id]);
+  const visible = mode === 'list' ? data || [] : [];
+  const toggle = (num, range) => {
+    setSelected((sel) => {
+      if (range && lastPick.current !== null) {
+        const nums = visible.map((t) => t.number);
+        const [a, b] = [nums.indexOf(lastPick.current), nums.indexOf(num)].sort((x, y) => x - y);
+        if (a >= 0 && b >= 0) return [...new Set([...sel, ...nums.slice(a, b + 1)])];
+      }
+      return sel.includes(num) ? sel.filter((n) => n !== num) : [...sel, num];
+    });
+    lastPick.current = num;
+  };
+
+  // j/k to move, x to select, Enter/o to open, Esc to clear. The handler reads
+  // the latest state from a ref, so fast typing never acts on a stale list.
+  const live = useRef({});
+  live.current = { visible, cursor, selected, selectMode, mode };
+  useEffect(() => {
+    const onKey = (e) => {
+      const { visible: list, cursor: cur, selected: sel, selectMode: sm, mode: m } = live.current;
+      if (m !== 'list') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target.closest('input, textarea, select, [contenteditable], .modal, .modal-back')) return;
+      const n = list.length;
+      if (!n && e.key !== 'Escape') return;
+      const move = (d) => { const next = Math.max(0, Math.min(n - 1, cur + d)); live.current.cursor = next; setCursor(next); };
+      if (e.key === 'j' || (e.key === 'ArrowDown' && cur >= 0)) { e.preventDefault(); move(cur < 0 ? 1 : 1); }
+      else if (e.key === 'k' || (e.key === 'ArrowUp' && cur >= 0)) { e.preventDefault(); move(-1); }
+      else if ((e.key === 'Enter' || e.key === 'o') && cur >= 0 && list[cur]) { e.preventDefault(); go('/t/' + list[cur].number); }
+      else if ((e.key === 'x' || e.key === 'X') && cur >= 0 && list[cur]) {
+        e.preventDefault();
+        const num = list[cur].number;
+        live.current.selected = sel.includes(num) && !e.shiftKey ? sel.filter((x) => x !== num) : [...sel, num];
+        toggle(num, e.shiftKey);
+      }
+      else if (e.key === 'Escape' && (sel.length || cur >= 0 || sm)) { setSelected([]); setSelectMode(false); setCursor(-1); }
+      else if (e.key === 'A' && e.shiftKey) { e.preventDefault(); setSelected(list.map((t) => t.number)); }
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => {
+    if (cursor < 0) return;
+    document.querySelector('.trow.cursor')?.scrollIntoView({ block: 'nearest' });
+  }, [cursor]);
 
   const view = st.views.find((v) => v.query.trim() === q.trim());
   const title = view ? view.name : q.trim() ? 'Search' : 'All tickets';
   useEffect(() => { document.title = `${title} · Bench`; }, [title]);
 
-  const search = (value) => go(ticketsUrl(value.trim(), mode === 'board' ? { mode } : {}));
+  const search = (value) => go(ticketsUrl(value.trim(), mode !== 'list' ? { mode } : {}));
   const setMode = (m) => {
     setPref('mode', m);
-    go(ticketsUrl(q, m === 'board' ? { mode: m } : {}));
+    go(ticketsUrl(q, m !== 'list' ? { mode: m } : {}));
   };
   const saveView = async () => {
     const name = prompt('Name this view', '');
@@ -259,6 +383,7 @@ export function TicketsPage({ route }) {
       <div class="seg" role="group" aria-label="Layout">
         <button class=${mode === 'list' ? 'on' : ''} aria-pressed=${mode === 'list'} onClick=${() => setMode('list')}><${Icon} name="list-todo" size=${15} /> List</button>
         <button class=${mode === 'board' ? 'on' : ''} aria-pressed=${mode === 'board'} onClick=${() => setMode('board')}><${Icon} name="kanban" size=${15} /> Board</button>
+        <button class=${mode === 'calendar' ? 'on' : ''} aria-pressed=${mode === 'calendar'} onClick=${() => setMode('calendar')}><${Icon} name="calendar-days" size=${15} /> Calendar</button>
       </div>
     </header>
     <form class="searchbar" role="search" onSubmit=${(e) => { e.preventDefault(); search(draft); }}>
@@ -276,21 +401,27 @@ export function TicketsPage({ route }) {
       }} />`}
     </form>
     <div class="result-line">
-      ${!loading && html`<span class="muted small">${mode === 'board' ? plural(tickets.length, 'ticket') + ' on the board' : plural(tickets.length, 'ticket')}
-        ${mode === 'board' && fetchQ !== q ? ' (the board shows every status)' : ''}</span>`}
+      ${!loading && mode !== 'calendar' && html`<span class="muted small">${mode === 'board' ? plural(tickets.length, 'ticket') + ' on the board' : plural(tickets.length, 'ticket')}
+        ${mode === 'board' && fetchQ !== q ? ' (the board shows every status)' : ''}
+        ${mode === 'list' && tickets.length ? html` · <button class="link-btn" onClick=${() => { setSelectMode(!selectMode && !selected.length); setSelected([]); }}>${selectMode || selected.length ? 'Done selecting' : 'Select'}</button>
+          ${selectMode || selected.length ? html` · <button class="link-btn" onClick=${() => setSelected(tickets.map((t) => t.number))}>All</button>` : null}` : null}</span>`}
+      ${mode === 'calendar' && html`<span class="muted small">Tickets with due dates. Drag to reschedule.</span>`}
       ${!view && q.trim() && html`<button class="link-btn small" onClick=${saveView}><${Icon} name="bookmark" size=${13} /> Save as a view</button>`}
     </div>
     <${ErrorNote} error=${error} retry=${reload} />
-    ${loading && !data ? html`<${Loading} />` : mode === 'board'
+    ${mode === 'calendar' ? html`<${CalendarView} q=${q} route=${route} />` : loading && !data ? html`<${Loading} />` : mode === 'board'
       ? html`<${Board} tickets=${tickets} setTickets=${(t) => setData(t)} reload=${reload} q=${q} />`
       : html`<div class="list">
           <${QuickAdd} onAdded=${() => reload()} />
-          ${tickets.length ? tickets.map((t) => html`<${TicketRow} key=${t.id} t=${t} />`) : html`
+          ${tickets.length ? tickets.map((t, i) => html`<${TicketRow} key=${t.id} t=${t} selected=${selected.includes(t.number)}
+            selecting=${selectMode || selected.length > 0} cursor=${i === cursor} onSelect=${toggle} />`) : html`
             <${Empty} title=${q.trim() ? 'No tickets match' : 'No tickets yet'}>
               <p>${q.trim()
                 ? html`Try fewer filters, or <a href=${'#' + ticketsUrl('')}>show every ticket</a>.`
                 : 'Add one above, or press C anywhere to open the full form.'}</p>
             <//>`}
         </div>`}
+    ${selected.length && mode === 'list' ? html`<${BulkBar} numbers=${selected} onClear=${() => { setSelected([]); setSelectMode(false); }}
+      onDone=${() => { setSelected([]); setSelectMode(false); reload(); refreshMilestones(); }} />` : null}
   </div>`;
 }

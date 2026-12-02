@@ -38,7 +38,7 @@ export default function (route) {
   route('GET', '/api/specs', async (c) => {
     const db = c.env.DB;
     const [specs, signoffs] = await Promise.all([
-      all(db, `SELECT s.id, s.title, s.status, s.version, s.created_by, s.updated_by, s.created_at, s.updated_at,
+      all(db, `SELECT s.id, s.title, s.status, s.version, s.created_by, s.updated_by, s.created_at, s.updated_at, s.archived_at,
           (SELECT COUNT(*) FROM tickets t WHERE t.spec_id = s.id) AS ticket_total,
           (SELECT COUNT(*) FROM tickets t WHERE t.spec_id = s.id AND t.status IN ('done','wontdo')) AS ticket_closed,
           (SELECT COUNT(*) FROM demos d WHERE d.spec_id = s.id) AS demo_count,
@@ -111,6 +111,13 @@ export default function (route) {
       ]);
       await logActivity(c, { verb: 'edited', type: 'spec', targetId: spec.id, title, data: { version }, replaceWithinMin: 15 });
     }
+    if (has(b, 'archived')) {
+      const archived = b.archived ? spec.archived_at || now() : null;
+      await run(db, `UPDATE specs SET archived_at = ? WHERE id = ?`, archived, spec.id);
+      if (Boolean(archived) !== Boolean(spec.archived_at)) {
+        await logActivity(c, { verb: archived ? 'archived' : 'unarchived', type: 'spec', targetId: spec.id, title });
+      }
+    }
     if (has(b, 'status')) {
       const status = oneOf(b.status, SPEC_STATUSES, 'status');
       const current = (await getSpec(c, spec.id)).status;
@@ -164,7 +171,7 @@ export default function (route) {
   // ---------- Demos ----------
   route('GET', '/api/demos', async (c) => json({
     demos: await all(c.env.DB,
-      `SELECT d.id, d.title, d.spec_id, d.device, d.version, d.created_by, d.updated_by, d.created_at, d.updated_at,
+      `SELECT d.id, d.title, d.spec_id, d.device, d.version, d.created_by, d.updated_by, d.created_at, d.updated_at, d.archived_at,
               s.title AS spec_title, LENGTH(d.html) AS size,
               (SELECT COUNT(*) FROM comments c WHERE c.parent_type = 'demo' AND c.parent_id = d.id) AS comment_count
          FROM demos d LEFT JOIN specs s ON s.id = d.spec_id WHERE d.workspace_id = ? ORDER BY d.updated_at DESC`, c.ws.id),
@@ -208,6 +215,7 @@ export default function (route) {
       vals.push(String(b.html ?? '').slice(0, 1000000));
     }
     if (has(b, 'title')) { sets.push('title = ?'); vals.push(str(b.title, 200) || 'Untitled demo'); }
+    if (has(b, 'archived')) { sets.push('archived_at = ?'); vals.push(b.archived ? demo.archived_at || now() : null); }
     if (has(b, 'device')) { sets.push('device = ?'); vals.push(oneOf(b.device, ['phone', 'tablet', 'desktop'], 'device')); }
     if (has(b, 'spec_id')) {
       const specId = id(b.spec_id);
@@ -219,6 +227,9 @@ export default function (route) {
       sets.push('updated_at = ?', 'updated_by = ?');
       vals.push(now(), c.user.id);
       await run(db, `UPDATE demos SET ${sets.join(', ')} WHERE id = ?`, ...vals, demo.id);
+      if (has(b, 'archived') && Boolean(b.archived) !== Boolean(demo.archived_at)) {
+        await logActivity(c, { verb: b.archived ? 'archived' : 'unarchived', type: 'demo', targetId: demo.id, title: demo.title });
+      }
       if (has(b, 'html') || has(b, 'title')) {
         await logActivity(c, { verb: 'edited', type: 'demo', targetId: demo.id, title: b.title || demo.title, replaceWithinMin: 30 });
       }

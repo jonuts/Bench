@@ -3,13 +3,16 @@
 import { html, render, useEffect, useState } from 'preact';
 import { post, setUnauthorizedHandler } from './api.js';
 import {
-  getState, go, loadSession, pollPulse, refreshLists, setPref, setState, switchWorkspace, ticketsUrl, useRoute, useStore,
+  getState, go, loadSession, pollPulse, refreshLists, setState, switchWorkspace, ticketsUrl, useRoute, useStore,
 } from './store.js';
 import { Avatar, ErrorNote, Icon, Loading, Logo, Modal, Toasts } from './ui.js';
 import { ActivityPage } from './views/activity.js';
 import { InvitePage, LoginPage, SetupPage } from './views/auth.js';
 import { DemoPage, DemosPage } from './views/demos.js';
+import { InboxPage } from './views/inbox.js';
 import { MilestonesPage } from './views/milestones.js';
+import { MyWorkPage } from './views/mywork.js';
+import { CommandMenu, ShortcutSheet } from './views/palette.js';
 import { ScreensPage } from './views/screens.js';
 import { SettingsPage } from './views/settings.js';
 import { SpecPage, SpecsPage } from './views/specs.js';
@@ -92,8 +95,13 @@ function Sidebar({ route, onNavigate }) {
   const section = route.parts[0];
   return html`<aside class="side" onClick=${(e) => { if (e.target.closest('a, .ws-menu button')) onNavigate(); }}>
     <${WorkspaceSwitcher} />
-    <a class="btn primary new-btn" href="#/new" title="New ticket (C)"><${Icon} name="plus" /> New ticket</a>
+    <div class="side-top-actions">
+      <a class="btn primary new-btn" href="#/new" title="New ticket (C)"><${Icon} name="plus" /> New ticket</a>
+      <button class="btn side-search" title="Command menu (Ctrl/⌘ K)" aria-label="Search and commands" onClick=${() => setState({ palette: true })}><${Icon} name="search" /></button>
+    </div>
     <nav class="nav" aria-label="Main">
+      <${NavLink} href="#/me" icon="briefcase" label="My work" active=${section === 'me'} />
+      <${NavLink} href="#/inbox" icon="inbox" label="Inbox" active=${section === 'inbox'} badge=${st.pulse.inbox} />
       <div class="nav-group">
         <a class=${'nav-head' + (section === 'tickets' || section === 't' || section === 'new' ? ' on' : '')} href=${'#' + ticketsUrl('status:open')}>
           <${Icon} name="list-todo" size=${16} /> Tickets</a>
@@ -125,7 +133,9 @@ function Page({ route }) {
     case 'screens': return html`<${ScreensPage} route=${route} />`;
     case 'milestones': return html`<${MilestonesPage} />`;
     case 'activity': return html`<${ActivityPage} />`;
-    case 'settings': return html`<${SettingsPage} />`;
+    case 'inbox': return html`<${InboxPage} />`;
+    case 'me': return html`<${MyWorkPage} />`;
+    case 'settings': return html`<${SettingsPage} route=${route} />`;
     default:
       go(ticketsUrl('status:open'), { replace: true });
       return null;
@@ -137,19 +147,27 @@ function Shell({ route }) {
   const st = useStore();
   useEffect(() => { refreshLists().catch(() => {}); pollPulse(); }, []);
   useEffect(() => { setMenu(false); }, [route.path, st.session.workspace?.id]);
+  // Links can name a workspace (…?ws=3): follow them there.
+  const wantWs = Number(route.query.get('ws')) || null;
+  const known = wantWs && (st.session.workspaces || []).some((w) => w.id === wantWs);
+  const switching = known && wantWs !== st.session.workspace?.id;
+  useEffect(() => { if (switching) switchWorkspace(wantWs, { stay: true }); }, [switching, wantWs]);
   const wide = route.parts[0] === 'demos' && route.parts[1];
   return html`<div class=${'app' + (menu ? ' menu-open' : '') + (wide ? ' wide' : '')}>
     <header class="topbar">
       <button class="icon-btn" onClick=${() => setMenu(!menu)} aria-label="Menu" aria-expanded=${menu}><${Icon} name="menu" size=${20} /></button>
       <a class="brand small" href="#/tickets"><${Logo} size=${22} /><strong>Bench</strong><span class="topbar-ws" dir="auto">${st.session.workspace?.name}</span></a>
       <span class="grow"></span>
-      ${st.pulse.unread ? html`<a class="badge-link" href="#/activity" aria-label="Activity"><${Icon} name="activity" size=${18} /><span class="badge">${st.pulse.unread}</span></a>` : null}
+      <button class="icon-btn" onClick=${() => setState({ palette: true })} aria-label="Search"><${Icon} name="search" size=${19} /></button>
+      <a class="badge-link" href="#/inbox" aria-label=${st.pulse.inbox ? `Inbox, ${st.pulse.inbox} unread` : 'Inbox'}><${Icon} name="inbox" size=${19} />${st.pulse.inbox ? html`<span class="badge">${st.pulse.inbox}</span>` : null}</a>
       <a class="icon-btn" href="#/new" aria-label="New ticket"><${Icon} name="plus" size=${20} /></a>
     </header>
     <${Sidebar} route=${route} onNavigate=${() => setMenu(false)} />
     <div class="scrim" onClick=${() => setMenu(false)}></div>
-    <main class="main" id="main"><${Page} route=${route} /></main>
+    <main class="main" id="main">${switching ? html`<div class="page"><${Loading} label="Switching workspace…" /></div>` : html`<${Page} route=${route} />`}</main>
     ${st.newWorkspace && html`<${NewWorkspace} onClose=${() => setState({ newWorkspace: false })} />`}
+    ${st.palette && html`<${CommandMenu} onClose=${() => setState({ palette: false })} />`}
+    ${st.shortcuts && html`<${ShortcutSheet} onClose=${() => setState({ shortcuts: false })} />`}
   </div>`;
 }
 
@@ -173,10 +191,26 @@ function App() {
   }, []);
 
   useEffect(() => {
+    let chord = 0;
+    const GO = {
+      w: '/me', i: '/inbox', t: ticketsUrl('status:open'), b: ticketsUrl('status:open', { mode: 'board' }),
+      c: ticketsUrl('status:open', { mode: 'calendar' }), s: '/specs', d: '/demos', m: '/milestones', a: '/activity',
+    };
+    const onShortcuts = () => setState({ shortcuts: true, palette: false });
     const onKey = (e) => {
-      if (!getState().session || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.target.closest('input, textarea, select, [contenteditable], .markup, .modal')) return;
+      if (!getState().session) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !e.target.closest('.markup')) {
+        e.preventDefault();
+        setState((s) => ({ palette: !s.palette }));
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target.closest('input, textarea, select, [contenteditable], .markup, .modal, .modal-back')) return;
+      if (chord && Date.now() - chord < 1200 && GO[e.key]) { e.preventDefault(); chord = 0; go(GO[e.key]); return; }
+      chord = 0;
+      if (e.key === 'g') { chord = Date.now(); return; }
       if (e.key === 'c') { e.preventDefault(); go('/new'); }
+      if (e.key === '?') { e.preventDefault(); onShortcuts(); }
       if (e.key === '/') {
         e.preventDefault();
         const s = document.getElementById('search');
@@ -185,7 +219,8 @@ function App() {
       }
     };
     addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
+    addEventListener('bench:shortcuts', onShortcuts);
+    return () => { removeEventListener('keydown', onKey); removeEventListener('bench:shortcuts', onShortcuts); };
   }, []);
 
   if (!booted) return html`<div class="boot"><${Loading} /></div>`;
@@ -199,3 +234,12 @@ function App() {
 }
 
 render(html`<${App} /><${Toasts} />`, document.getElementById('root'));
+
+// Installable app + offline reading + push notifications.
+if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') {
+  navigator.serviceWorker?.register('/sw.js').catch(() => {});
+  // Tapping a notification while Bench is open: go to the ticket.
+  navigator.serviceWorker?.addEventListener('message', (e) => {
+    if (e.data?.type === 'open' && e.data.url) location.hash = e.data.url.split('#')[1] || '';
+  });
+}

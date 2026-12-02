@@ -3,12 +3,336 @@
 
 import { html, useEffect, useState } from 'preact';
 import { del, get, patch, post } from '../api.js';
-import { fullDate } from '../format.js';
-import { me, members, setState, settings, useStore, workspace } from '../store.js';
+import { KINDS, PRIORITIES, fullDate, plural } from '../format.js';
+import { members, refreshLists, refreshTemplates, setState, settings, useStore, workspace } from '../store.js';
 import { Avatar, Icon, copyText, toast } from '../ui.js';
 
-function Section({ title, lead, children }) {
-  return html`<section class="settings-section"><h2>${title}</h2>${lead && html`<p class="muted small">${lead}</p>`}${children}</section>`;
+function Section({ id, title, lead, children }) {
+  return html`<section class="settings-section" id=${id ? 'set-' + id : undefined}><h2>${title}</h2>${lead && html`<p class="muted small">${lead}</p>`}${children}</section>`;
+}
+
+// ---------- notifications ----------
+
+const urlB64 = (s) => {
+  const b = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(b, (ch) => ch.charCodeAt(0));
+};
+const LEVEL_LABELS = [['off', 'Off'], ['mentions', 'Mentions and assignments'], ['all', 'Everything in my inbox']];
+
+function Notifications() {
+  const [info, setInfo] = useState(null);
+  const [device, setDevice] = useState('checking');
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const load = () => get('/notify').then(setInfo, () => {});
+  useEffect(() => {
+    load();
+    if (!supported) { setDevice('unsupported'); return; }
+    navigator.serviceWorker.ready.then((reg) => reg.pushManager.getSubscription()).then((sub) => setDevice(sub ? 'on' : 'off'), () => setDevice('off'));
+  }, []);
+  const setPref = async (k, v) => {
+    try { const r = await patch('/notify', { [k]: v }); setInfo({ ...info, prefs: r.prefs }); toast('Saved'); } catch (e) { toast(e.message, 'error'); }
+  };
+  const enable = async () => {
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') throw new Error('Notifications are blocked for Bench. Allow them in your browser’s site settings, then try again.');
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64(info.vapid_key) });
+      await post('/push/subscribe', { endpoint: sub.endpoint });
+      setDevice('on');
+      if (info.prefs.push === 'off') await setPref('push', 'mentions');
+      load();
+      toast('Notifications are on for this device');
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const disable = async () => {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) { await post('/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+    setDevice('off');
+    load();
+  };
+  if (!info) return null;
+  return html`<div class="form">
+    <div class="notify-device">
+      <${Icon} name=${device === 'on' ? 'bell' : 'bell-off'} size=${18} />
+      <div class="grow">
+        <strong>This device</strong>
+        <p class="muted small">${device === 'on' ? 'Push notifications are on here.'
+          : device === 'unsupported' ? (ios && !standalone
+            ? 'On iPhone and iPad: tap Share → “Add to Home Screen”, open Bench from the home screen, then turn this on.'
+            : 'This browser can’t receive push notifications.')
+          : 'Get a notification on this phone or computer, even when Bench is closed.'}
+          ${info.push_devices ? ` ${plural(info.push_devices, 'device')} signed up in total.` : ''}</p>
+      </div>
+      ${device === 'off' && html`<button class="btn primary small" onClick=${enable}>Turn on</button>`}
+      ${device === 'on' && html`<span class="row gap"><button class="btn small" onClick=${() => post('/push/test').then(() => toast('Sent. It should arrive in a few seconds.'), (e) => toast(e.message, 'error'))}>Send a test</button>
+        <button class="btn ghost small" onClick=${disable}>Turn off</button></span>`}
+    </div>
+    <div class="field-grid">
+      <label class="field"><span class="field-label">Push notifications for</span>
+        <select value=${info.prefs.push} onChange=${(e) => setPref('push', e.target.value)}>
+          ${LEVEL_LABELS.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select></label>
+      <label class="field"><span class="field-label">Email me for</span>
+        <select value=${info.prefs.email} disabled=${!info.email_available} onChange=${(e) => setPref('email', e.target.value)}>
+          ${LEVEL_LABELS.map(([v, l]) => html`<option value=${v}>${l}</option>`)}</select>
+        ${!info.email_available && html`<span class="hint">Email needs a Resend key on the server (see “Email notifications” in the README).</span>`}</label>
+    </div>
+  </div>`;
+}
+
+// ---------- templates ----------
+
+function TemplateEditor({ t, onDone }) {
+  const [f, setF] = useState({ name: t.name || '', kind: t.kind || 'task', priority: t.priority || 'normal', tags: t.tags || '', title: t.title || '', body: t.body || '' });
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async (e) => {
+    e.preventDefault();
+    try {
+      if (t.id) await patch(`/templates/${t.id}`, f);
+      else await post('/templates', f);
+      await refreshTemplates();
+      onDone();
+    } catch (err) { toast(err.message, 'error'); }
+  };
+  return html`<form class="form panel" onSubmit=${save}>
+    <div class="field-grid">
+      <label class="field"><span class="field-label">Name</span><input dir="auto" required autoFocus value=${f.name} onInput=${set('name')} /></label>
+      <label class="field"><span class="field-label">Kind</span><select value=${f.kind} onChange=${set('kind')}>${KINDS.map((k) => html`<option value=${k.id}>${k.label}</option>`)}</select></label>
+      <label class="field"><span class="field-label">Priority</span><select value=${f.priority} onChange=${set('priority')}>${PRIORITIES.map((k) => html`<option value=${k.id}>${k.label}</option>`)}</select></label>
+      <label class="field"><span class="field-label">Tags</span><input dir="auto" value=${f.tags} onInput=${set('tags')} /></label>
+    </div>
+    <label class="field"><span class="field-label">Title (optional)</span><input dir="auto" value=${f.title} onInput=${set('title')} placeholder="Weekly review" /></label>
+    <label class="field"><span class="field-label">Description</span><textarea dir="auto" rows="7" value=${f.body} onInput=${set('body')}
+      placeholder="Headings and a checklist work well: - [ ] step"></textarea></label>
+    <div class="form-actions"><button class="btn primary">Save template</button><button type="button" class="btn ghost" onClick=${onDone}>Cancel</button></div>
+  </form>`;
+}
+
+function Templates() {
+  const st = useStore();
+  const [editing, setEditing] = useState(null);
+  useEffect(() => { refreshTemplates().catch(() => {}); }, [st.session.workspace?.id]);
+  const list = st.templates || [];
+  return html`<div>
+    <ul class="plain-list">
+      ${list.map((t) => html`<li key=${t.id}>
+        <${Icon} name="layout-template" size=${15} /><strong dir="auto">${t.name}</strong>
+        <span class="muted small">${KINDS.find((k) => k.id === t.kind)?.label}${t.tags ? ', ' + t.tags : ''}</span>
+        <span class="grow"></span>
+        <button class="btn ghost small" onClick=${() => setEditing(t)}>Edit</button>
+        <button class="btn ghost small danger" onClick=${async () => { if (confirm(`Delete the template “${t.name}”?`)) { await del(`/templates/${t.id}`); refreshTemplates(); } }}>Delete</button>
+      </li>`)}
+    </ul>
+    ${editing ? html`<${TemplateEditor} key=${editing.id || 'new'} t=${editing} onDone=${() => setEditing(null)} />`
+      : html`<p><button class="btn small" onClick=${() => setEditing({})}><${Icon} name="plus" size=${14} /> New template</button></p>`}
+  </div>`;
+}
+
+// ---------- integrations ----------
+
+function GitHub() {
+  const [info, setInfo] = useState(null);
+  const [key, setKey] = useState('');
+  useEffect(() => { get('/integrations').then((r) => { setInfo(r); setKey(r.key); }, () => {}); }, []);
+  if (!info) return null;
+  const save = async (body, msg) => {
+    try { const r = await patch('/integrations', body); setInfo(r); setKey(r.key); if (msg) toast(msg); } catch (e) { toast(e.message, 'error'); }
+  };
+  return html`<div class="form">
+    <form class="row gap" onSubmit=${(e) => { e.preventDefault(); save({ key }, 'Key saved'); }}>
+      <label class="field key-field"><span class="field-label">Ticket key</span>
+        <input value=${key} maxLength="6" onInput=${(e) => setKey(e.target.value.toUpperCase())} /></label>
+      ${key !== info.key && html`<button class="btn small">Save key</button>`}
+    </form>
+    <p class="small">Write <code>${info.key}-12</code> in a commit message, pull request or branch name and it shows up on ticket #12. <code>Fixes ${info.key}-12</code> closes it when the commit reaches your main branch or the pull request is merged. An open pull request moves the ticket to Review, and a branch named like <code>${info.key.toLowerCase()}-12-header-fix</code> closes #12 when it’s merged.</p>
+    ${info.github ? html`<div class="panel">
+        <p class="small"><strong>Connected.</strong> In GitHub, open the repository → Settings → Webhooks → Add webhook, and fill in:</p>
+        <dl class="kv">
+          <div><dt>Payload URL</dt><dd><code class="copyable">${info.github.url}</code> <button class="link-btn small" onClick=${() => copyText(info.github.url)}>Copy</button></dd></div>
+          <div><dt>Content type</dt><dd><code>application/json</code></dd></div>
+          <div><dt>Secret</dt><dd><code class="copyable">${info.github.secret}</code> <button class="link-btn small" onClick=${() => copyText(info.github.secret)}>Copy</button></dd></div>
+          <div><dt>Events</dt><dd>“Let me select individual events” → <em>Pushes</em> and <em>Pull requests</em></dd></div>
+        </dl>
+        <p class="small muted">Add the same webhook to every repository that belongs to this workspace.</p>
+        <button class="btn ghost small danger" onClick=${() => { if (confirm('Disconnect GitHub? Existing links on tickets stay.')) save({ github: 'disconnect' }, 'Disconnected'); }}>Disconnect</button>
+      </div>`
+      : html`<p><button class="btn" onClick=${() => save({ github: 'connect' })}><${Icon} name="git-pull-request" size=${15} /> Connect GitHub</button></p>`}
+  </div>`;
+}
+
+function Webhooks() {
+  const [list, setList] = useState(null);
+  const [url, setUrl] = useState('');
+  const load = () => get('/webhooks').then((r) => setList(r.webhooks), () => {});
+  useEffect(() => { load(); }, []);
+  const add = async (e) => {
+    e.preventDefault();
+    try { await post('/webhooks', { url }); setUrl(''); load(); toast('Webhook added'); } catch (err) { toast(err.message, 'error'); }
+  };
+  return html`<div class="form">
+    ${list?.length ? html`<ul class="plain-list">${list.map((h) => html`<li key=${h.id}>
+      <${Icon} name="webhook" size=${15} /><code class="url-cell" title=${h.url}>${h.url}</code>
+      <span class=${'muted small' + (h.last_status && (h.last_status < 200 || h.last_status >= 300) ? ' late' : '')}>
+        ${h.last_at ? `Last: ${h.last_status || 'failed'}` : 'Not used yet'}</span>
+      <span class="grow"></span>
+      ${!/slack\.com|discord/.test(h.url) && html`<button class="link-btn small" onClick=${() => copyText(h.secret, 'Signing secret copied')}>Copy secret</button>`}
+      <button class="btn ghost small danger" onClick=${async () => { await del(`/webhooks/${h.id}`); load(); }}>Remove</button>
+    </li>`)}</ul>` : null}
+    <form class="row gap" onSubmit=${add}>
+      <input class="grow" type="url" required placeholder="https://hooks.slack.com/services/…" value=${url} onInput=${(e) => setUrl(e.target.value)} />
+      <button class="btn">Add webhook</button>
+      ${list?.length ? html`<button type="button" class="btn ghost" onClick=${() => post('/webhooks/test').then(() => { toast('Sent a test event'); setTimeout(load, 1500); })}>Send test</button>` : null}
+    </form>
+  </div>`;
+}
+
+function Tokens() {
+  const [list, setList] = useState(null);
+  const [fresh, setFresh] = useState(null);
+  const load = () => get('/tokens').then((r) => setList(r.tokens), () => {});
+  useEffect(() => { load(); }, []);
+  const make = async () => {
+    const name = prompt('What’s this token for?', 'Script');
+    if (name === null) return;
+    try { const r = await post('/tokens', { name }); setFresh(r); load(); } catch (e) { toast(e.message, 'error'); }
+  };
+  const ws = workspace();
+  return html`<div class="form">
+    ${list?.length ? html`<ul class="plain-list">${list.map((t) => html`<li key=${t.id}>
+      <${Icon} name="key-round" size=${15} /><strong>${t.name}</strong>
+      <span class="muted small">made ${fullDate(t.created_at)}${t.last_used_at ? `, last used ${fullDate(t.last_used_at)}` : ', never used'}</span>
+      <span class="grow"></span>
+      <button class="btn ghost small danger" onClick=${async () => { if (confirm(`Revoke “${t.name}”? Anything using it stops working.`)) { await del(`/tokens/${t.id}`); load(); } }}>Revoke</button>
+    </li>`)}</ul>` : null}
+    ${fresh && html`<div class="panel">
+      <p class="small"><strong>Copy this token now.</strong> It won’t be shown again.</p>
+      <div class="link-box"><input readonly value=${fresh.token} onFocus=${(e) => e.target.select()} />
+        <button class="btn small" onClick=${() => copyText(fresh.token, 'Token copied')}><${Icon} name="copy" size=${14} /> Copy</button></div>
+      <p class="small">Try it:</p>
+      <pre class="snippet">curl -H "Authorization: Bearer ${fresh.token}" \
+  "${location.origin}/api/tickets?ws=${ws?.id}&q=status:open"</pre>
+    </div>`}
+    <p><button class="btn" onClick=${make}><${Icon} name="plus" size=${15} /> Make a token</button>
+      <span class="muted small"> Workspace id for <strong>${ws?.name}</strong>: <code>${ws?.id}</code>. See “API” in the README.</span></p>
+  </div>`;
+}
+
+// ---------- import ----------
+
+// Small CSV reader: quoted fields, commas and newlines inside quotes.
+export function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (ch === '"') q = false;
+      else field += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ',' || ch === ';' && !text.slice(0, 200).includes(',')) { row.push(field); field = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      if (row.some((x) => x !== '')) rows.push(row);
+      row = [];
+    } else field += ch;
+  }
+  row.push(field);
+  if (row.some((x) => x !== '')) rows.push(row);
+  return rows;
+}
+
+const STATUS_WORDS = {
+  new: 'new', open: 'todo', todo: 'todo', 'to do': 'todo', backlog: 'new', 'not started': 'todo', doing: 'doing', 'in progress': 'doing',
+  started: 'doing', review: 'review', 'in review': 'review', done: 'done', closed: 'done', complete: 'done', completed: 'done',
+  resolved: 'done', "won't do": 'wontdo', wontdo: 'wontdo', cancelled: 'wontdo', canceled: 'wontdo',
+};
+const COLS = {
+  title: ['title', 'name', 'summary', 'task', 'task name', 'subject'],
+  body: ['description', 'body', 'notes', 'details'],
+  status: ['status', 'state', 'section/column', 'list', 'column'],
+  kind: ['kind', 'type', 'issue type'],
+  priority: ['priority'],
+  assignee: ['assignee', 'assigned to', 'owner', 'assignee email'],
+  tags: ['tags', 'labels', 'label'],
+  due_date: ['due', 'due date', 'due_date', 'deadline', 'due on'],
+  page_url: ['url', 'page', 'link', 'page_url'],
+};
+
+export function csvToTickets(text) {
+  const rows = parseCsv(text.replace(/^\ufeff/, ''));
+  if (rows.length < 2) return [];
+  const head = rows[0].map((h) => h.trim().toLowerCase());
+  const col = Object.fromEntries(Object.entries(COLS).map(([k, names]) => [k, head.findIndex((h) => names.includes(h))]));
+  if (col.title < 0) throw new Error('The CSV needs a “title” (or “name”) column');
+  const val = (r, k) => (col[k] >= 0 ? String(r[col[k]] ?? '').trim() : '');
+  return rows.slice(1).filter((r) => val(r, 'title')).map((r) => {
+    const due = val(r, 'due_date');
+    const d = due && !Number.isNaN(Date.parse(due)) ? new Date(Date.parse(due) + 12 * 3600e3).toISOString().slice(0, 10) : null;
+    const kind = val(r, 'kind').toLowerCase();
+    const pri = val(r, 'priority').toLowerCase();
+    return {
+      title: val(r, 'title'),
+      body: val(r, 'body'),
+      status: STATUS_WORDS[val(r, 'status').toLowerCase()] || 'new',
+      kind: ['feedback', 'bug', 'feature', 'task'].includes(kind) ? kind : kind === 'story' || kind === 'enhancement' ? 'feature' : 'task',
+      priority: ['urgent', 'high', 'normal', 'low'].includes(pri) ? pri : pri === 'highest' ? 'urgent' : pri === 'medium' ? 'normal' : pri === 'lowest' ? 'low' : 'normal',
+      assignee: val(r, 'assignee') || undefined,
+      tags: val(r, 'tags').replace(/[,;|]/g, ' '),
+      due_date: d,
+      page_url: val(r, 'page_url'),
+    };
+  });
+}
+
+function Import() {
+  const [pending, setPending] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const ws = workspace();
+  const pick = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (/\.json$/i.test(file.name) || text.trim().startsWith('{')) {
+        const data = JSON.parse(text);
+        setPending({ name: file.name, data, summary: `${plural((data.tickets || []).length, 'ticket')}, ${plural((data.specs || []).length, 'spec')}, ${plural((data.milestones || []).length, 'milestone')}, ${plural((data.demos || []).length, 'demo')}` });
+      } else {
+        const tickets = csvToTickets(text);
+        if (!tickets.length) throw new Error('No rows with a title found in that file');
+        setPending({ name: file.name, data: { tickets }, summary: plural(tickets.length, 'ticket') });
+      }
+    } catch (err) { toast(err.message, 'error'); }
+  };
+  const go = async () => {
+    setBusy(true);
+    try {
+      const r = await post('/import', pending.data);
+      setPending(null);
+      await refreshLists();
+      setState((s) => ({ tick: s.tick + 1 }));
+      const c = r.counts;
+      toast(`Imported ${plural(c.tickets, 'ticket')}${c.specs ? `, ${plural(c.specs, 'spec')}` : ''}${c.comments ? `, ${plural(c.comments, 'comment')}` : ''}`);
+    } catch (err) { toast(err.message, 'error'); } finally { setBusy(false); }
+  };
+  return html`<div class="form">
+    <p class="small">Bring in a Bench backup (from any workspace), or a CSV from a spreadsheet, Trello, Asana, Jira and the like.
+      A CSV needs a <code>title</code> column; <code>description</code>, <code>status</code>, <code>type</code>, <code>priority</code>,
+      <code>assignee</code> (email or name), <code>tags</code>, <code>due</code> and <code>url</code> are used when present.</p>
+    ${pending ? html`<div class="panel row gap">
+        <span class="grow small"><strong>${pending.name}</strong>: ${pending.summary}, into <strong>${ws?.name}</strong>.</span>
+        <button class="btn primary small" disabled=${busy} onClick=${go}>${busy ? 'Importing…' : 'Import'}</button>
+        <button class="btn ghost small" onClick=${() => setPending(null)}>Cancel</button></div>`
+      : html`<p><label class="btn"><${Icon} name="file-up" size=${15} /> Choose a file (.json or .csv)
+          <input type="file" accept=".json,.csv,text/csv,application/json" hidden onChange=${pick} /></label></p>`}
+  </div>`;
 }
 
 function LinkBox({ link, note }) {
@@ -20,8 +344,13 @@ function LinkBox({ link, note }) {
   </div>`;
 }
 
-export function SettingsPage() {
+export function SettingsPage({ route }) {
   const st = useStore();
+  const section = route?.query.get('s');
+  useEffect(() => {
+    if (!section) return;
+    setTimeout(() => document.getElementById('set-' + section)?.scrollIntoView({ block: 'start' }), 120);
+  }, [section]);
   const user = st.session.user;
   const s = settings();
   const [ws, setWs] = useState({ workspace_name: s.workspace_name, site_url: s.site_url });
@@ -113,6 +442,30 @@ export function SettingsPage() {
       </form>
     <//>
 
+    <${Section} id="notifications" title="Notifications" lead="Your Inbox always collects mentions, assignments, and replies on tickets you opened or own. Choose what also reaches your phone or email.">
+      <${Notifications} />
+    <//>
+
+    <${Section} id="templates" title="Ticket templates" lead=${`Starting points on the New ticket form in ${s.workspace_name}. A ticket’s “More” menu can save it as a template too.`}>
+      <${Templates} />
+    <//>
+
+    <${Section} id="github" title="GitHub" lead=${`Link commits and pull requests to tickets in ${s.workspace_name}.`}>
+      <${GitHub} />
+    <//>
+
+    <${Section} id="webhooks" title="Webhooks" lead=${`Post every change in ${s.workspace_name} to another service. Slack and Discord webhook URLs get readable messages; anything else gets JSON signed with the hook’s secret (header X-Bench-Signature).`}>
+      <${Webhooks} />
+    <//>
+
+    <${Section} id="api" title="API tokens" lead="For your own scripts. A token acts as you, in every workspace you’re in. Send it as “Authorization: Bearer …”.">
+      <${Tokens} />
+    <//>
+
+    <${Section} id="import" title="Import" lead=${`Adds to ${s.workspace_name}; nothing is replaced.`}>
+      <${Import} />
+    <//>
+
     <${Section} title="Send pages to Bench" lead=${`Drag this button to your bookmarks bar. On any web page, click it to start a feedback ticket in ${s.workspace_name} with that page filled in.`}>
       <p><a class="btn bookmarklet" href=${bookmarklet} onClick=${(e) => { e.preventDefault(); toast('Drag it to your bookmarks bar instead of clicking'); }}>
         <${Icon} name="bookmark" size=${15} /> Send to Bench</a></p>
@@ -122,20 +475,21 @@ export function SettingsPage() {
     <//>
 
     <${Section} title="Keyboard">
-      <dl class="keys">
-        <div><dt><kbd>C</kbd></dt><dd>New ticket</dd></div>
-        <div><dt><kbd>/</kbd></dt><dd>Search tickets</dd></div>
-        <div><dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>V</kbd></dt><dd>Paste a screenshot onto a ticket, the new-ticket form, Screens or a spec</dd></div>
-        <div><dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>Enter</kbd></dt><dd>Post a comment</dd></div>
-        <div><dt><kbd>P</kbd> <kbd>A</kbd> <kbd>B</kbd> <kbd>H</kbd> <kbd>D</kbd> <kbd>T</kbd> <kbd>V</kbd></dt><dd>Markup tools: pin, arrow, box, highlight, draw, text, select</dd></div>
-      </dl>
+      <p class="small">Press <kbd>?</kbd> anywhere for every shortcut, and <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>K</kbd> to jump anywhere.</p>
+      <p><button class="btn small" onClick=${() => setState({ shortcuts: true })}><${Icon} name="keyboard" size=${14} /> Show shortcuts</button></p>
     <//>
 
     <${Section} title="Backup" lead=${`A JSON file with every ticket, comment, spec revision, demo and milestone in ${s.workspace_name}. Images stay in R2.`}>
-      <p><a class="btn" href="/api/export" download><${Icon} name="download" size=${15} /> Download backup</a></p>
+      <p><a class="btn" href=${`/api/export?ws=${workspace()?.id}`} download><${Icon} name="download" size=${15} /> Download backup</a></p>
     <//>
 
-    <p class="page-foot"><button class="btn ghost" onClick=${async () => { await post('/logout'); setState({ session: null }); location.hash = '#/tickets'; }}>
+    <p class="page-foot"><button class="btn ghost" onClick=${async () => {
+      await post('/logout');
+      // Don't leave cached pages behind on a shared computer.
+      try { for (const k of await caches.keys()) await caches.delete(k); } catch { /* no cache API */ }
+      setState({ session: null });
+      location.hash = '#/tickets';
+    }}>
       <${Icon} name="log-out" size=${15} /> Sign out</button></p>
   </div>`;
 }

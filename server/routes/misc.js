@@ -14,7 +14,7 @@ export default function (route) {
           (SELECT COUNT(*) FROM tickets t WHERE t.milestone_id = m.id) AS total,
           (SELECT COUNT(*) FROM tickets t WHERE t.milestone_id = m.id AND t.status IN ('done','wontdo')) AS closed
          FROM milestones m WHERE m.workspace_id = ?
-        ORDER BY m.completed_at IS NOT NULL, m.due_date IS NULL, m.due_date, m.id`, c.ws.id),
+        ORDER BY m.archived_at IS NOT NULL, m.completed_at IS NOT NULL, m.due_date IS NULL, m.due_date, m.id`, c.ws.id),
   }));
 
   route('POST', '/api/milestones', async (c) => {
@@ -40,8 +40,13 @@ export default function (route) {
     const due = has(b, 'due_date') ? dateOrNull(b.due_date) : m.due_date;
     let completed = m.completed_at;
     if (has(b, 'completed')) completed = b.completed ? m.completed_at || now() : null;
-    await run(db, `UPDATE milestones SET title = ?, goals = ?, due_date = ?, completed_at = ?, updated_at = ? WHERE id = ?`,
-      title, goals, due, completed, now(), m.id);
+    let archived = m.archived_at;
+    if (has(b, 'archived')) archived = b.archived ? m.archived_at || now() : null;
+    await run(db, `UPDATE milestones SET title = ?, goals = ?, due_date = ?, completed_at = ?, archived_at = ?, updated_at = ? WHERE id = ?`,
+      title, goals, due, completed, archived, now(), m.id);
+    if (has(b, 'archived') && Boolean(archived) !== Boolean(m.archived_at)) {
+      await logActivity(c, { verb: archived ? 'archived' : 'unarchived', type: 'milestone', targetId: m.id, title });
+    }
     if (has(b, 'completed') && Boolean(completed) !== Boolean(m.completed_at)) {
       await logActivity(c, { verb: completed ? 'completed' : 'reopened', type: 'milestone', targetId: m.id, title });
     }
@@ -85,7 +90,11 @@ export default function (route) {
               (SELECT COALESCE(MAX(a.id), 0) FROM activity a WHERE a.workspace_id = m.workspace_id) AS latest
          FROM workspace_members m WHERE m.user_id = ?`, c.user.id);
     const here = rows.find((r) => r.id === c.ws.id) || { unread: 0, latest: 0 };
-    return json({ unread: here.unread, latest: here.latest, workspace_id: c.ws.id, workspaces: rows });
+    const inbox = await first(c.env.DB,
+      `SELECT COUNT(*) AS n, COALESCE(MAX(n.id), 0) AS latest FROM notifications n
+         JOIN workspace_members m ON m.workspace_id = n.workspace_id AND m.user_id = n.user_id
+        WHERE n.user_id = ? AND n.read_at IS NULL`, c.user.id);
+    return json({ unread: here.unread, latest: here.latest, workspace_id: c.ws.id, workspaces: rows, inbox: inbox.n, inbox_latest: inbox.latest });
   });
 
   route('GET', '/api/export', async (c) => {
@@ -94,9 +103,11 @@ export default function (route) {
     const out = { exported_at: now(), workspace: { id: w, name: c.ws.name, site_url: c.ws.site_url },
       note: 'File contents live in R2 and are not included; file rows list their ids.' };
     out.members = await all(db, `SELECT u.id, u.name, u.email, m.role FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ?`, w);
-    for (const t of ['milestones', 'specs', 'tickets', 'files', 'demos', 'views', 'activity']) {
+    for (const t of ['milestones', 'specs', 'tickets', 'files', 'demos', 'views', 'activity', 'templates', 'ticket_links', 'ticket_refs']) {
       out[t] = await all(db, `SELECT * FROM ${t} WHERE workspace_id = ?`, w);
     }
+    out.links = out.ticket_links;
+    delete out.ticket_links;
     out.spec_versions = await all(db, `SELECT v.* FROM spec_versions v JOIN specs s ON s.id = v.spec_id WHERE s.workspace_id = ?`, w);
     out.signoffs = await all(db, `SELECT g.* FROM signoffs g JOIN specs s ON s.id = g.spec_id WHERE s.workspace_id = ?`, w);
     out.comments = await all(db,
