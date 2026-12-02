@@ -12,7 +12,8 @@
     "test:smoke": "node scripts/smoke-test.mjs",
     "test:mcp": "node scripts/mcp-test.mjs",
     "test:auth": "node scripts/auth-test.mjs",
-    "test:widget": "node scripts/widget-test.mjs"
+    "test:widget": "node scripts/widget-test.mjs",
+    "test:ratelimit": "node scripts/ratelimit-test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

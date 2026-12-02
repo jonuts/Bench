@@ -2,6 +2,7 @@
 // is kept as JSON on the file row so it stays editable; a flattened PNG
 // ("render") is also stored so marked-up images look right inside specs.
 
+import { rateLimit } from '../auth.js';
 import { logActivity, own } from '../db.js';
 import { recordChanges, touchTicket } from './tickets.js';
 import { HttpError, all, bad, first, id, json, notFound, now, oneOf, readJson, run, str } from '../util.js';
@@ -39,6 +40,7 @@ export default function (route) {
   route('POST', '/api/files', async (c) => {
     const bucket = needBucket(c);
     const db = c.env.DB;
+    await rateLimit(db, 'upload:' + c.user.id, 40, 10 * 60, 'uploads');
     const form = await c.request.formData();
     const file = form.get('file');
     if (!file || typeof file.arrayBuffer !== 'function') throw bad('No file was sent');
@@ -149,6 +151,7 @@ export default function (route) {
     const bucket = needBucket(c);
     const db = c.env.DB;
     const variant = oneOf(c.params.variant, ['thumb', 'render'], 'variant');
+    await rateLimit(db, 'upload:' + c.user.id, 80, 10 * 60, 'uploads');
     const f = await getFile(c, id(c.params.id));
     const buf = await c.request.arrayBuffer();
     if (!buf.byteLength) throw bad('Empty image');
@@ -213,6 +216,7 @@ export default function (route) {
     const bucket = needBucket(c);
     const { CF_ACCOUNT_ID, CF_API_TOKEN } = c.env;
     if (!CF_ACCOUNT_ID || !CF_API_TOKEN) throw bad('Page capture isn’t set up. See “Capture pages” in the README.');
+    await rateLimit(c.env.DB, 'capture:' + c.user.id, 10, 10 * 60, 'page captures');
     const b = await readJson(c);
     const url = str(b.url, 1000);
     if (!/^https?:\/\/[^\s]+$/.test(url)) throw bad('Enter a full URL starting with https://');

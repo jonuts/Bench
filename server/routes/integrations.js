@@ -1,6 +1,7 @@
 // Inbox and notification settings, web push, API tokens, outgoing webhooks,
 // the GitHub webhook, and importing tickets.
 
+import { rateLimit } from '../auth.js';
 import { logActivity, wsKey } from '../db.js';
 import { hmacHex, sameString } from '../hooks.js';
 import { NOTIFY_DEFAULTS, notifyPrefs, sendPushTo, vapidKeys } from '../notify.js';
@@ -201,7 +202,10 @@ export default function (route) {
   route('POST', '/api/hooks/github/:token', async (c) => githubHook(c), { hook: true });
 
   // ---------- import ----------
-  route('POST', '/api/import', async (c) => json(await importData(c, await readJson(c))), { sessionOnly: true });
+  route('POST', '/api/import', async (c) => {
+    await rateLimit(c.env.DB, 'import:' + c.user.id, 5, 60 * 60, 'imports');
+    return json(await importData(c, await readJson(c)));
+  }, { sessionOnly: true });
 }
 
 // ================================================================ GitHub
