@@ -12,6 +12,7 @@ import {
   Avatar, Dial, Empty, ErrorNote, Icon, KindIcon, Loading, MemberOptions, MilestoneOptions, Priority, Time, repeatLabel, toast, useAsync,
 } from '../ui.js';
 import { CalendarView } from './calendar.js';
+import { suggest, apply as applySuggestion } from '../suggest.js';
 
 const EXAMPLES = [
   ['status:open', 'Everything not done'],
@@ -284,12 +285,41 @@ export function TicketsPage({ route }) {
   const [draft, setDraft] = useState(q);
   const [help, setHelp] = useState(false);
   const searchRef = useRef();
+  const [sg, setSg] = useState(null); // { start, end, options }
+  const [sel, setSel] = useState(0);
+  const [navigated, setNavigated] = useState(false);
   useEffect(() => setDraft(q), [q]);
   useEffect(() => { sessionStorage.setItem('bench:lastList', location.hash.slice(1)); });
 
   const fetchQ = mode === 'board' ? stripStatus(q) : q;
   const { data, error, loading, reload, setData } = useAsync(
     () => (mode === 'calendar' ? Promise.resolve([]) : get('/tickets?q=' + encodeURIComponent(fetchQ)).then((r) => r.tickets)), [fetchQ, st.tick, mode]);
+  const suggestCtx = () => ({ members: activeMembers().map((m) => m.name), milestones: (st.milestones || []).map((m) => m.title) });
+  const refreshSuggest = (text, caret) => {
+    const r = suggest(text, caret, suggestCtx());
+    setSg(r); setSel(0); setNavigated(false);
+  };
+  const accept = (option) => {
+    const el = searchRef.current;
+    if (!sg || !el) return;
+    const r = applySuggestion(draft, sg, option);
+    setDraft(r.text);
+    requestAnimationFrame(() => {
+      el.focus(); el.setSelectionRange(r.caret, r.caret);
+      refreshSuggest(r.text, r.caret); // after "priority:" go straight on to its values
+    });
+  };
+  const onSearchKey = (e) => {
+    if (sg) {
+      const n = sg.options.length;
+      if (e.key === 'ArrowDown') { e.preventDefault(); setSel((sel + 1) % n); setNavigated(true); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setSel((sel - 1 + n) % n); setNavigated(true); return; }
+      if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); accept(sg.options[sel]); return; }
+      if (e.key === 'Enter' && navigated) { e.preventDefault(); accept(sg.options[sel]); return; }
+      if (e.key === 'Escape') { e.preventDefault(); setSg(null); return; }
+    }
+    if (e.key === 'Escape') { setDraft(q); e.target.blur(); }
+  };
   const [selected, setSelected] = useState([]);
   const [selectMode, setSelectMode] = useState(false);
   const [cursor, setCursor] = useState(-1);
@@ -389,8 +419,16 @@ export function TicketsPage({ route }) {
     <form class="searchbar" role="search" onSubmit=${(e) => { e.preventDefault(); search(draft); }}>
       <${Icon} name="search" size=${16} />
       <input id="search" ref=${searchRef} dir="auto" value=${draft} placeholder="Search, or filter like status:open tag:brands"
-        aria-label="Search tickets" autocomplete="off" spellcheck="false"
-        onInput=${(e) => setDraft(e.target.value)} onKeyDown=${(e) => { if (e.key === 'Escape') { setDraft(q); e.target.blur(); } }} />
+        aria-label="Search tickets" autocomplete="off" spellcheck="false" role="combobox" aria-expanded=${!!sg} aria-controls="search-suggest" aria-autocomplete="list"
+        onInput=${(e) => { setDraft(e.target.value); refreshSuggest(e.target.value, e.target.selectionStart); }}
+        onClick=${(e) => refreshSuggest(e.target.value, e.target.selectionStart)}
+        onBlur=${() => setTimeout(() => setSg(null), 120)}
+        onKeyDown=${onSearchKey} />
+      ${sg && html`<ul class="suggest" id="search-suggest" role="listbox">
+        ${sg.options.map((o, i) => html`<li role="option" aria-selected=${i === sel} class=${i === sel ? 'on' : ''}
+          onMouseDown=${(e) => { e.preventDefault(); accept(o); }}>${o}</li>`)}
+        <li class="suggest-hint" aria-hidden="true">Tab to complete · ↑↓ to choose</li>
+      </ul>`}
       ${draft !== q && html`<button class="btn small" type="submit">Search</button>`}
       <button type="button" class=${'icon-btn' + (help ? ' on' : '')} title="Search filters" aria-expanded=${help} onClick=${() => setHelp(!help)}><${Icon} name="circle-help" size=${17} /></button>
       ${help && html`<${SearchHelp} onClose=${() => setHelp(false)} onPick=${(ex) => {

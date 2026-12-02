@@ -1079,3 +1079,12 @@ textarea { resize: vertical; line-height: 1.5; }
 .spec-source { border-inline-start: 3px solid var(--accent); padding: 6px 12px; margin: 0 0 16px; background: var(--sheet); }
 .spec-source p { margin: 0 0 4px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .spec-source blockquote { margin: 0 0 4px; font-style: italic; white-space: pre-wrap; }
+
+/* ---------- search autocomplete ---------- */
+.suggest {
+  position: absolute; z-index: 45; left: 0; top: calc(100% + 4px); min-width: 220px; max-width: 100%; margin: 0; padding: 4px;
+  list-style: none; background: var(--sheet); border: 1px solid var(--ink-soft); border-radius: 6px; box-shadow: var(--shadow);
+}
+.suggest li { padding: 5px 9px; border-radius: 4px; font-size: 13.5px; cursor: pointer; font-family: ui-monospace, monospace; }
+.suggest li.on { background: var(--lume); }
+.suggest .suggest-hint { font: 11.5px/1.4 inherit; font-family: inherit; color: var(--ink-faint); cursor: default; padding-top: 6px; }
