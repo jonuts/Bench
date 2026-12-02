@@ -35,7 +35,7 @@ function GoogleButton({ intent, extra = {}, label = 'Continue with Google' }) {
 const Or = () => html`<div class="auth-or"><span>or</span></div>`;
 
 // Step 1 asks for the email, step 2 for the 6-digit code from it.
-function CodeForm({ sendPath, verify, email: fixedEmail, before, buttonLabel = 'Email me a code', onSent }) {
+function CodeForm({ sendPath, verify, email: fixedEmail, before, buttonLabel = 'Email me a code', verifyLabel = 'Sign in', onSent }) {
   const [email, setEmail] = useState(fixedEmail || '');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
@@ -78,7 +78,7 @@ function CodeForm({ sendPath, verify, email: fixedEmail, before, buttonLabel = '
       <input ref=${codeRef} class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required
         value=${code} onInput=${(e) => setCode(e.target.value)} /></label>
     <${ErrorNote} error=${error} />
-    <button class="btn primary wide" disabled=${busy}>${busy ? 'Checking…' : 'Sign in'}</button>
+    <button class="btn primary wide" disabled=${busy}>${busy ? 'Checking…' : verifyLabel}</button>
     <p class="hint">Nothing arrived? Check spam, or <button type="button" class="link-btn" onClick=${() => { setCode(''); send(); }}>send a new code</button>
       · <button type="button" class="link-btn" onClick=${() => { setSent(false); setCode(''); setError(null); }}>use another email</button></p>
   </form>`;
@@ -149,7 +149,7 @@ export function SignupPage({ route }) {
     ${auth.google && html`<div class=${ready ? '' : 'disabled-wrap'} title=${ready ? '' : 'Name your workspace first'}>
       <${GoogleButton} intent="signup" extra=${{ workspace_name: v.workspace_name, site_url: v.site_url }} label="Sign up with Google" /></div>`}
     ${auth.google && auth.email && html`<${Or} />`}
-    ${auth.email && html`<${CodeForm} sendPath="/signup/code"
+    ${auth.email && html`<${CodeForm} sendPath="/signup/code" verifyLabel="Create workspace"
       before=${html`<label class="field"><span class="field-label">Your name</span><input autocomplete="name" ...${bind('name')} /></label>`}
       verify=${async ({ email, code }) => {
         if (!v.workspace_name.trim()) throw new Error('Name your workspace first (above)');
