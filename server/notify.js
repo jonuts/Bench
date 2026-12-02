@@ -8,8 +8,8 @@ import { all, b64url, first, now, run } from './util.js';
 import { targetUrl } from './hooks.js';
 
 export const NOTIFY_DEFAULTS = { push: 'mentions', email: 'off' };
-// "mentions" covers being @mentioned or assigned; "all" adds replies and closes.
-const IMPORTANT = new Set(['mention', 'assigned']);
+// "mentions" covers being @mentioned, assigned, or new feedback from your site.
+const IMPORTANT = new Set(['mention', 'assigned', 'feedback']);
 
 export function notifyPrefs(raw) {
   try { return { ...NOTIFY_DEFAULTS, ...JSON.parse(raw || '{}') }; } catch { return { ...NOTIFY_DEFAULTS }; }
@@ -42,7 +42,7 @@ export async function wsMembers(db, wsId) {
 export async function notify(c, items, { targetType, targetId, commentId = null, title = '', excerpt = '', number = null }) {
   const db = c.env.DB;
   const actorId = c.user?.id ?? null;
-  const order = ['mention', 'assigned', 'comment', 'status'];
+  const order = ['mention', 'assigned', 'feedback', 'comment', 'status'];
   const best = new Map();
   for (const it of items) {
     if (!it.userId || it.userId === actorId) continue;
@@ -74,6 +74,7 @@ export function describe(kind, actor, ref) {
     case 'assigned': return `${actor} assigned ${ref} to you`;
     case 'comment': return `${actor} commented on ${ref}`;
     case 'status': return `${actor} closed ${ref}`;
+    case 'feedback': return `New feedback from ${actor}: ${ref}`;
     default: return `${actor} updated ${ref}`;
   }
 }
@@ -81,7 +82,7 @@ export function describe(kind, actor, ref) {
 async function deliver(c, { user, kind }, { title, excerpt, url, number }) {
   const prefs = notifyPrefs(user.notify);
   const wants = (level) => level === 'all' || (level === 'mentions' && IMPORTANT.has(kind));
-  const actor = c.user?.name?.split(/\s+/)[0] || 'GitHub';
+  const actor = c.user?.name?.split(/\s+/)[0] || c.actorName || 'GitHub';
   const ref = number ? `#${number} ${title}` : `“${title}”`;
   const subject = describe(kind, actor, ref);
   const tasks = [];

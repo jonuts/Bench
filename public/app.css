@@ -1053,3 +1053,14 @@ textarea { resize: vertical; line-height: 1.5; }
 .auth-legal { text-align: center; font-size: 12.5px; color: var(--ink-soft); margin-top: 14px; }
 .auth-legal a { color: var(--ink-soft); }
 .auth { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.check-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.check-row input { margin-top: 3px; width: 16px; height: 16px; flex: none; }
+.reporter-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-soft); }
+.auth-switch { text-align: center; margin-top: 16px; }
+.disabled-wrap { opacity: .5; pointer-events: none; }
+.getting-started { background: var(--white); border: 1px solid var(--rule); border-radius: 8px; padding: 16px 18px; margin: 0 0 22px; }
+.getting-started h2 { font: 600 20px var(--serif); margin: 0 0 4px; }
+.getting-started ol { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.getting-started li a { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--rule-faint); border-radius: 6px; color: var(--ink); text-decoration: none; }
+.getting-started li a:hover { border-color: var(--ink-soft); }
+.getting-started li .muted { margin-left: auto; }

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feedback button test page · Bench</title>
+<style>
+  body{margin:0;font:16px/1.6 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#22262b;background:#faf8f5}
+  header{background:#1c1f23;color:#f6f6f5;padding:18px 24px;font-weight:700;letter-spacing:.04em}
+  main{max-width:820px;margin:0 auto;padding:28px 22px 120px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;margin-top:20px}
+  .card{background:#fff;border:1px solid #e2ded8;border-radius:10px;padding:16px}
+  .dial{width:100%;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 50% 45%,#f4f1ea 0 52%,#2d3640 53% 58%,#c9b27c 59% 63%,#2d3640 64%);margin-bottom:10px}
+  .price{font-weight:700}
+  .note{background:#fff3e8;border:1px solid #f3c4a6;border-radius:8px;padding:12px 14px}
+</style>
+</head>
+<body>
+<header>WATCH SHOP · test page</header>
+<main>
+  <p class="note">This is a pretend shop page for trying Bench’s feedback button. Click <strong>Feedback</strong> in the corner, mark something on the screenshot and send it: it appears as a ticket in your workspace.</p>
+  <h1>Field watches under $500</h1>
+  <div class="grid">
+    <div class="card"><div class="dial"></div><div>Lorier Neptune IV</div><div class="price">$499</div></div>
+    <div class="card"><div class="dial"></div><div>Baltic Aquascaphe</div><div class="price">€690</div></div>
+    <div class="card"><div class="dial"></div><div>Christopher Ward C63 Sealander with a very long name that wraps</div><div class="price">$975</div></div>
+  </div>
+</main>
+<script>
+  // Load the button with the key from ?key=… (Settings → Feedback button → Try it).
+  (function () {
+    var key = new URLSearchParams(location.search).get('key');
+    if (!key) { document.querySelector('.note').textContent = 'Open this page from Bench → Settings → Feedback button → Try it.'; return; }
+    var s = document.createElement('script');
+    s.src = '/widget.js';
+    s.setAttribute('data-bench', key);
+    document.body.appendChild(s);
+    setTimeout(function () { console.error('Test error: price API timed out'); }, 300);
+  })();
+</script>
+</body>
+</html>

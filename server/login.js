@@ -15,7 +15,7 @@ export const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 export function authMethods(env, url) {
   const email = Boolean(env.RESEND_API_KEY && env.EMAIL_FROM) || devCodes(env, url);
   const google = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
-  return { email, google, password: !email && !google };
+  return { email, google, password: !email && !google, signup: (email || google) && env.SIGNUPS !== 'off' };
 }
 
 // Local testing only: codes are returned in the response instead of emailed.

@@ -5,7 +5,7 @@
 // cache is only used when the network isn't there. Bump VERSION when the list
 // of app files below changes.
 
-const VERSION = 'bench-v1';
+const VERSION = 'bench-v2';
 const SHELL = [
   '/', '/index.html', '/app.css', '/favicon.svg', '/manifest.webmanifest',
   '/vendor/preact.js', '/vendor/marked.js', '/vendor/purify.js',
@@ -73,7 +73,7 @@ async function networkFirst(req, isApi) {
 // Pushes arrive empty; ask the server what's new and show the latest item.
 
 const WORDS = {
-  mention: 'mentioned you on', assigned: 'assigned you', comment: 'commented on', status: 'closed',
+  mention: 'mentioned you on', assigned: 'assigned you', comment: 'commented on', status: 'closed', feedback: 'sent feedback:',
 };
 
 self.addEventListener('push', (e) => {
@@ -90,7 +90,7 @@ self.addEventListener('push', (e) => {
         count = data.unread;
         const n = data.items[0];
         if (n) {
-          const who = n.actor_name ? n.actor_name.split(/\s+/)[0] : n.kind === 'test' ? 'Bench' : 'GitHub';
+          const who = n.actor_name ? n.actor_name.split(/\s+/)[0] : n.kind === 'test' ? 'Bench' : n.kind === 'feedback' ? 'A visitor' : 'GitHub';
           const ref = n.number ? `#${n.number} ${n.title}` : n.title;
           title = n.kind === 'test' ? n.title : `${who} ${WORDS[n.kind] || 'updated'} ${ref}`;
           body = n.excerpt || (count > 1 ? `${count} unread in your inbox` : '');

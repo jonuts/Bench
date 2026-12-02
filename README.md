@@ -57,6 +57,8 @@ and R2 (images), all on the free tier.
 - **GitHub**: `LTL-12` in a commit, pull request or branch links it to ticket #12;
   `Fixes LTL-12` closes it on merge.
 - **API tokens** and **webhooks** (Slack and Discord work out of the box).
+- **Feedback button** for your website: visitors send a marked-up screenshot that becomes a ticket.
+- **Sign-up**: anyone can create their own workspace; sign in with Google or an email code.
 - **Import** a Bench backup or a CSV from a spreadsheet, Trello, Asana, Jira and so on.
 - Files of any type on tickets and comments, not just images.
 - **Checklists**: `- [ ] step` in a ticket description becomes a box you can tick.
@@ -159,6 +161,31 @@ The Workers Free plan includes 10 minutes of browser time a day (at most one cap
   so their scripts can't reach Bench or your session.
 - Want a second lock? Put the site behind Cloudflare Access (Zero Trust → Access →
   Applications), free for up to 50 people.
+
+## Feedback button
+
+Settings → **Feedback button** gives you one line to add to your website:
+
+```html
+<script src="https://benchpm.pages.dev/widget.js" data-bench="fb_…" async></script>
+```
+
+A small button appears in the corner. Clicking it takes a screenshot of what’s on screen; the
+person marks it up (box or pen), writes a note and, optionally, their name and email. It arrives
+as a **Feedback** ticket with the screenshot, the page address, the browser and window size,
+and any JavaScript errors the page showed (put the script early in the page to catch more of
+them). Everyone in the workspace gets it in their Inbox.
+
+Only sites on the workspace’s allowed list can use it (your site is always on it; add staging
+addresses in Settings), each visitor is rate-limited, and “New key” retires an old snippet.
+**Try it** opens a test page so you can see it working before touching your site. The
+screenshot library (modern-screenshot, MIT) only loads when someone clicks the button.
+
+## Sign-up
+
+Anyone can create their own workspace at **Create a workspace** on the sign-in screen
+(with Google or an email code). New workspaces start with a short getting-started list.
+To close sign-ups, add the variable `SIGNUPS=off` in Cloudflare.
 
 ## Signing in
 

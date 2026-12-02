@@ -432,7 +432,9 @@ export function TicketPage({ id }) {
         <section class="block">
           <header class="block-head"><h2>Discussion</h2></header>
           <${Thread} items=${timeline} files=${files} onChanged=${reload} onOpenFile=${openMarkup}
-            opener=${{ user_id: t.created_by, at: t.created_at, text: 'opened this ticket' }} />
+            opener=${t.source === 'widget'
+              ? { name: t.reporter || 'A visitor', at: t.created_at, text: 'sent this with the feedback button' }
+              : { user_id: t.created_by, at: t.created_at, text: 'opened this ticket' }} />
           <${Composer} parentType="ticket" parentId=${t.id} status=${t.status} onPosted=${() => { reload(); refreshViews(); }} />
           <p class="muted small key-hint hide-sm">Keys: <kbd>R</kbd> reply · <kbd>E</kbd> edit description · <kbd>A</kbd> assign to me · <kbd>D</kbd> done · <kbd>U</kbd> back · <kbd>?</kbd> all shortcuts</p>
         </section>
@@ -484,7 +486,7 @@ export function TicketPage({ id }) {
         <${Prop} label="Tags"><${TagsField} value=${t.tags} onSave=${(tags) => update({ tags })} /><//>
         <${Prop} label="Page"><${UrlField} value=${t.page_url} onSave=${(page_url) => update({ page_url })} /><//>
         <div class="props-foot">
-          <p class="muted small">Opened by ${nameOf(t.created_by)} <${Time} iso=${t.created_at} /></p>
+          <p class="muted small">${t.source === 'widget' ? html`Sent by ${t.reporter || 'a visitor'} with the feedback button` : html`Opened by ${nameOf(t.created_by)}`} <${Time} iso=${t.created_at} /></p>
           ${t.updated_by && t.updated_at !== t.created_at && html`<p class="muted small">Last change by ${nameOf(t.updated_by)} <${Time} iso=${t.updated_at} /></p>`}
           <${MoreMenu} t=${t} onRemove=${remove} />
         </div>

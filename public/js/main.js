@@ -7,7 +7,7 @@ import {
 } from './store.js';
 import { Avatar, ErrorNote, Icon, Loading, Logo, Modal, Toasts } from './ui.js';
 import { ActivityPage } from './views/activity.js';
-import { InvitePage, LoginPage, SetupPage } from './views/auth.js';
+import { InvitePage, LoginPage, SetupPage, SignupPage } from './views/auth.js';
 import { DemoPage, DemosPage } from './views/demos.js';
 import { InboxPage } from './views/inbox.js';
 import { MilestonesPage } from './views/milestones.js';
@@ -229,7 +229,10 @@ function App() {
       <button class="btn primary" onClick=${() => location.reload()}>Reload</button></div></div>`;
   }
   if (route.parts[0] === 'invite') return html`<${InvitePage} token=${route.parts[1]} />`;
-  if (!st.session) return st.needsSetup ? html`<${SetupPage} />` : html`<${LoginPage} route=${route} />`;
+  if (!st.session) {
+    if (st.needsSetup) return html`<${SetupPage} />`;
+    return route.parts[0] === 'signup' ? html`<${SignupPage} route=${route} />` : html`<${LoginPage} route=${route} />`;
+  }
   return html`<${Shell} route=${route} />`;
 }
 
