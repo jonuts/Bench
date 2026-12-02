@@ -218,7 +218,12 @@ const V8 = [
      SELECT w.id, u.id, 'member', 0, datetime('now') FROM workspaces w JOIN users u ON u.email = '${AGENT_EMAIL}'`,
 ];
 
-const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8];
+// V9: tickets made from a line of a spec remember that line's text.
+const V9 = [
+  `ALTER TABLE tickets ADD COLUMN spec_ref TEXT NOT NULL DEFAULT ''`,
+];
+
+const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9];
 
 let ready = false;
 

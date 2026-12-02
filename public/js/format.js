@@ -115,3 +115,21 @@ export function parseQuickAdd(text) {
 export function stripStatus(q) {
   return (q || '').replace(/(^|\s)-?(status|state|is):\S+/gi, ' ').replace(/\s+/g, ' ').trim();
 }
+
+// Loose form of a spec line for matching a ticket to the line it came from.
+// Same as specKey/specHasLine in server/util.js; keep them in step.
+export function specKey(s) {
+  return String(s || '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\]\([^)]*\)/g, ']')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm, '')
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+export function specHasLine(body, ref) {
+  const k = specKey(ref);
+  return !k || ` ${specKey(body)} `.includes(` ${k} `);
+}

@@ -31,6 +31,8 @@ and R2 (images), all on the free tier.
 - **Demos**: write HTML and preview it at phone, tablet and desktop width.
   The "Lug to Lug page" template loads the live site's stylesheet, header and footer,
   so mockups look like the real thing. Demos run sandboxed and autosave.
+- **Tickets from spec lines**: hover any line of a spec and click *+ ticket*; the ticket remembers
+  the line, the spec shows `#N` beside it, and the ticket says so if the line is later edited.
 - **Milestones** with progress bars.
 - **Activity** feed with an unread badge, and unread dots on tickets your partner
   changed since you last opened them.

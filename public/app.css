@@ -1066,3 +1066,16 @@ textarea { resize: vertical; line-height: 1.5; }
 .getting-started li a { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--rule-faint); border-radius: 6px; color: var(--ink); text-decoration: none; }
 .getting-started li a:hover { border-color: var(--ink-soft); }
 .getting-started li .muted { margin-left: auto; }
+
+/* Tickets from spec lines */
+.spec-doc .spec-line { position: relative; }
+.spec-line-tools { display: inline-flex; gap: 4px; align-items: center; margin-inline-start: 6px; vertical-align: 1px; user-select: none; }
+.spec-badge { font: 600 12px/1 var(--sans); padding: 3px 6px; border-radius: 999px; background: var(--ink); color: var(--sheet); text-decoration: none; }
+.spec-badge.closed { background: transparent; color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--rule); text-decoration: line-through; }
+.spec-line-add { font: 600 12px/1 var(--sans); padding: 3px 6px; border-radius: 999px; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent);
+  text-decoration: none; opacity: 0; transition: opacity .12s; }
+.spec-line:hover > .spec-line-tools .spec-line-add, .spec-line-add:focus-visible { opacity: 1; }
+@media (hover: none) { .spec-line-add { opacity: .55; } }
+.spec-source { border-inline-start: 3px solid var(--accent); padding: 6px 12px; margin: 0 0 16px; background: var(--sheet); }
+.spec-source p { margin: 0 0 4px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.spec-source blockquote { margin: 0 0 4px; font-style: italic; white-space: pre-wrap; }
