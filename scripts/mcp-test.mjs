@@ -88,7 +88,7 @@ await client.connect(transport);
 ok(client.getServerVersion()?.name === 'bench', 'MCP initialize');
 ok(/Bench is a small project tracker/.test(client.getInstructions() || ''), 'server instructions');
 const { tools } = await client.listTools();
-ok(tools.length === 13, 'tools listed: ' + tools.map((t) => t.name).join(', '));
+ok(tools.length === 17, 'tools listed: ' + tools.map((t) => t.name).join(', '));
 const call = async (name, args = {}) => {
   const r = await client.callTool({ name, arguments: args });
   return { text: r.content.map((c) => c.text).join('\n'), err: r.isError };
@@ -150,6 +150,38 @@ r = await call('update_ticket', { number: handed, assignee: 'me' });
 r = await call('get_ticket', { number: handed });
 ok(/\*\*Jonah Test \(you\) via Claude\*\*/.test(r.text), 'discussion shows "via Claude": ' + (r.text.match(/\*\*Jonah[^*]*\*\*/) || [''])[0]);
 ok(/Bench is a small project tracker[\s\S]*Never set "done" yourself on a Claude ticket/.test(client.getInstructions()), 'hand-back rule in instructions');
+
+// Writing specs and milestones (#2).
+r = await call('create_spec', { title: 'Checkout flow', body: '# Checkout\n\n- [ ] Pay with card\n- [ ] Pay with card\n- [ ] Email receipt\n' });
+const specId = Number(r.text.match(/spec id (\d+)/)?.[1]);
+ok(!r.err && specId && /draft, revision 1/.test(r.text), 'create_spec: ' + r.text.split('\n')[0]);
+r = await call('update_spec', { spec: 'Checkout flow', edits: [{ find: 'Pay with card', replace: 'Pay with Apple Pay' }] });
+ok(r.err && /appears 2 times/.test(r.text), 'update_spec refuses an ambiguous find');
+r = await call('update_spec', { spec: String(specId), edits: [{ find: 'Email receipt', replace: 'Email a receipt' }] });
+ok(!r.err && /revision 2/.test(r.text), 'update_spec find/replace makes a new revision');
+r = await call('get_spec', { spec: 'Checkout' });
+ok(/Email a receipt/.test(r.text) && /Pay with card/.test(r.text), 'get_spec shows the edit');
+r = await call('update_spec', { spec: 'Checkout', body: 'x', edits: [{ find: 'a', replace: 'b' }] });
+ok(r.err, 'body and edits together refused');
+const viaApi = (method, path, body) => fetch(BASE + '/api' + path, { method, headers: { authorization: 'Bearer ' + tokens.access_token, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+let res2 = await viaApi('POST', `/specs/${specId}/signoff`, {});
+ok(res2.status === 403, 'Claude can’t sign off a spec');
+res2 = await viaApi('PATCH', `/specs/${specId}`, { status: 'agreed' });
+ok(res2.status === 403, 'Claude can’t mark a spec agreed');
+r = await call('update_spec', { spec: 'Checkout', status: 'review' });
+ok(!r.err && /\[review\]/.test(r.text), 'update_spec status → review');
+r = await call('create_ticket', { title: 'Apple Pay', spec: 'Checkout' });
+const specTicket = Number(r.text.match(/#(\d+)/)[1]);
+r = await call('get_spec', { spec: 'Checkout' });
+ok(new RegExp(`#${specTicket} \\[new\\] Apple Pay`).test(r.text), 'create_ticket with spec links it');
+r = await call('update_spec', { spec: 'Checkout', archived: true });
+ok(/archived/.test(r.text), 'update_spec archives');
+r = await call('create_milestone', { title: 'Launch', goals: 'Ship checkout', due_date: '2027-01-15' });
+ok(!r.err && /target 2027-01-15/.test(r.text), 'create_milestone');
+r = await call('update_milestone', { milestone: 'Launch', due_date: '2027-02-01', completed: true });
+ok(!r.err && /target 2027-02-01/.test(r.text) && /completed/.test(r.text), 'update_milestone');
+r = await call('recent_activity', { limit: 12 });
+ok(/via Claude created the spec|via Claude created spec/i.test(r.text) || /via Claude .*Checkout flow/.test(r.text), 'spec writes show in activity via Claude');
 await client.close();
 
 // refresh + revoke
