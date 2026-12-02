@@ -14,9 +14,17 @@ function mentioned(word) {
   });
 }
 
+// Raw HTML isn't supported in tickets or comments: "List<String>" or "<b>" should
+// read as typed, not be swallowed or turned into markup. (DOMPurify below stays as
+// a second line of defence.) Backticks and code blocks already show tags literally.
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 marked.use({
   gfm: true,
   breaks: true,
+  renderer: {
+    html(token) { return escapeHtml(typeof token === 'string' ? token : token.text); },
+  },
   extensions: [
     {
       name: 'ticketRef',
