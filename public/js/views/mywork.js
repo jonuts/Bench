@@ -63,7 +63,7 @@ export function MyWorkPage() {
       <span class="muted small">${plural(data.tickets.length, 'open ticket')} assigned to you${many ? `, in ${plural(new Set(data.tickets.map((t) => t.workspace_id)).size, 'workspace')}` : ''}</span></header>
     ${showWelcome && html`<${GettingStarted} onClose=${() => { setPref('welcomeHidden', [...(pref('welcomeHidden') || []), wsId]); history.replaceState(null, '', '#/me'); dispatchEvent(new HashChangeEvent('hashchange')); }} />`}
     <p class="page-lead">Everything assigned to you that isn’t done, from every workspace, soonest first.</p>
-    ${!data.tickets.length && html`<${Empty} title="Nothing assigned to you" icon="briefcase"><p>Take a ticket with “Take it” or press <kbd>A</kbd> on a ticket.</p><//>`}
+    ${!data.tickets.length && !showWelcome && html`<${Empty} title="Nothing assigned to you" icon="briefcase"><p>Take a ticket with “Take it” or press <kbd>A</kbd> on a ticket.</p><//>`}
     ${groups.map((g) => html`<section key=${g.id} class=${'mywork-group ' + g.id}>
       <h2 class="day-label">${g.label} <span class="count">${g.items.length}</span></h2>
       <div class="list">

@@ -415,10 +415,10 @@ export function TicketsPage({ route }) {
           <${QuickAdd} onAdded=${() => reload()} />
           ${tickets.length ? tickets.map((t, i) => html`<${TicketRow} key=${t.id} t=${t} selected=${selected.includes(t.number)}
             selecting=${selectMode || selected.length > 0} cursor=${i === cursor} onSelect=${toggle} />`) : html`
-            <${Empty} title=${q.trim() ? 'No tickets match' : 'No tickets yet'}>
-              <p>${q.trim()
+            <${Empty} title=${q.trim() && q.trim() !== 'status:open' ? 'No tickets match' : q.trim() ? 'No open tickets' : 'No tickets yet'}>
+              <p>${q.trim() && q.trim() !== 'status:open'
                 ? html`Try fewer filters, or <a href=${'#' + ticketsUrl('')}>show every ticket</a>.`
-                : 'Add one above, or press C anywhere to open the full form.'}</p>
+                : html`Add one above, or press C anywhere to open the full form. Feedback from your website, and tickets Claude makes, show up here too.${q.trim() ? html` Finished tickets are under <a href=${'#' + ticketsUrl('')}>every ticket</a>.` : ''}`}</p>
             <//>`}
         </div>`}
     ${selected.length && mode === 'list' ? html`<${BulkBar} numbers=${selected} onClear=${() => { setSelected([]); setSelectMode(false); }}
