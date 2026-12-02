@@ -85,22 +85,29 @@ async function getClient(db, clientId) {
 }
 
 // Client ID metadata document: the client_id is a URL serving its details.
+// Returns the client, or { error } saying why it couldn't be read.
 async function metadataClient(db, url) {
   const row = await first(db, `SELECT * FROM oauth_clients WHERE id = ?`, url);
-  if (row && row.fetched_at && Date.now() - Date.parse(row.fetched_at) < 864e5) {
-    return { ...row, redirect_uris: JSON.parse(row.redirect_uris) };
-  }
+  const cached = row ? { ...row, redirect_uris: JSON.parse(row.redirect_uris) } : null;
+  if (cached && cached.fetched_at && Date.now() - Date.parse(cached.fetched_at) < 864e5) return cached;
   let doc;
   try {
-    const res = await fetch(url, { headers: { accept: 'application/json' }, redirect: 'error' });
-    if (!res.ok) throw new Error();
+    const res = await fetch(url, {
+      headers: { accept: 'application/json', 'user-agent': 'Bench-OAuth/1.0 (+https://github.com/jonuts/bench)' },
+      redirect: 'follow',
+      cf: { cacheTtl: 300 },
+    });
+    if (!res.ok) throw new Error(`the app’s details page answered ${res.status}`);
+    if (new URL(res.url).origin !== new URL(url).origin) throw new Error('the app’s details page redirected to another site');
     const text = await res.text();
-    if (text.length > 20000) throw new Error();
-    doc = JSON.parse(text);
-  } catch {
-    return row ? { ...row, redirect_uris: JSON.parse(row.redirect_uris) } : null;
+    if (text.length > 20000) throw new Error('the app’s details are too large');
+    try { doc = JSON.parse(text); } catch { throw new Error(`the app’s details aren’t JSON (${text.slice(0, 60).replace(/\s+/g, ' ')}…)`); }
+  } catch (e) {
+    console.error('client metadata fetch failed', url, e?.message);
+    return cached || { error: e?.message || 'the app’s details couldn’t be fetched' };
   }
-  if (doc.client_id !== url || !Array.isArray(doc.redirect_uris)) return null;
+  if (doc.client_id !== url) return { error: 'the app’s details name a different client_id' };
+  if (!Array.isArray(doc.redirect_uris)) return { error: 'the app’s details list no redirect_uris' };
   const uris = doc.redirect_uris.filter((u) => typeof u === 'string' && checkRedirect(u)).slice(0, 10);
   const name = String(doc.client_name || new URL(url).hostname).slice(0, 80);
   await run(db, `INSERT INTO oauth_clients (id, name, redirect_uris, created_at, fetched_at) VALUES (?, ?, ?, ?, ?)
@@ -172,7 +179,8 @@ input:focus{outline:2px solid var(--ink);outline-offset:-1px}
   });
 }
 
-const errorPage = (msg) => page('Can’t connect', `<h1>Can’t connect</h1><p>${esc(msg)}</p><p class="small">Go back to the app you came from and try adding Bench again.</p>`);
+const errorPage = (msg, detail = '') => page('Can’t connect', `<h1>Can’t connect</h1><p>${esc(msg)}</p>
+  <p class="small">Go back to the app you came from and try adding Bench again.</p>${detail ? `<p class="small" style="word-break:break-all;margin-top:12px">${esc(detail)}</p>` : ''}`);
 
 const AUTH_FIELDS = ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'];
 
@@ -197,7 +205,10 @@ async function authorize(c) {
   const db = c.env.DB;
   const p = await readParams(c);
   const client = await getClient(db, p.client_id);
-  if (!client) return errorPage('This app isn’t registered with Bench.');
+  if (!client || client.error) {
+    return errorPage('Bench couldn’t identify the app that sent you here.',
+      client?.error ? `App: ${p.client_id}. Reason: ${client.error}.` : `App id: ${String(p.client_id || 'none').slice(0, 120)}.`);
+  }
   if (!p.redirect_uri || !redirectAllowed(client, p.redirect_uri)) return errorPage('This app gave a return address Bench doesn’t recognise.');
   // From here on, errors go back to the app.
   const fail = (error, description) => backTo(p.redirect_uri, { error, error_description: description, state: p.state, iss: c.url.origin });
@@ -296,7 +307,7 @@ async function clientAuth(c, p) {
     secret = decodeURIComponent(s || '');
   }
   const client = await getClient(c.env.DB, id);
-  if (!client) return null;
+  if (!client || client.error) return null;
   if (client.secret_hash && (!secret || (await sha256hex(secret)) !== client.secret_hash)) return null;
   return client;
 }
