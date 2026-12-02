@@ -108,8 +108,25 @@ export default function (route) {
 
   // ---------- API tokens (session only: a token can't mint tokens) ----------
   route('GET', '/api/tokens', async (c) => json({
-    tokens: await all(c.env.DB, `SELECT id, name, created_at, last_used_at FROM api_tokens WHERE user_id = ? ORDER BY id DESC`, c.user.id),
+    tokens: await all(c.env.DB, `SELECT id, name, created_at, last_used_at FROM api_tokens WHERE user_id = ? AND kind = 'personal' ORDER BY id DESC`, c.user.id),
   }), { anyWs: true, sessionOnly: true });
+
+  // Apps connected by "sign in to Bench" (Claude and other MCP clients).
+  route('GET', '/api/connections', async (c) => json({
+    connections: await all(c.env.DB,
+      `SELECT g.id, g.client_name, g.created_at, g.last_used_at,
+          (SELECT MAX(t.last_used_at) FROM api_tokens t WHERE t.grant_id = g.id) AS active_at
+         FROM oauth_grants g WHERE g.user_id = ? ORDER BY g.id DESC`, c.user.id),
+  }), { anyWs: true, sessionOnly: true });
+
+  route('DELETE', '/api/connections/:id', async (c) => {
+    const g = await first(c.env.DB, `SELECT id FROM oauth_grants WHERE id = ? AND user_id = ?`, id(c.params.id), c.user.id);
+    if (g) {
+      await run(c.env.DB, `DELETE FROM api_tokens WHERE grant_id = ?`, g.id);
+      await run(c.env.DB, `DELETE FROM oauth_grants WHERE id = ?`, g.id);
+    }
+    return json({ ok: true });
+  }, { anyWs: true, sessionOnly: true });
 
   route('POST', '/api/tokens', async (c) => {
     const b = await readJson(c);
@@ -121,7 +138,7 @@ export default function (route) {
   }, { anyWs: true, sessionOnly: true });
 
   route('DELETE', '/api/tokens/:id', async (c) => {
-    await run(c.env.DB, `DELETE FROM api_tokens WHERE id = ? AND user_id = ?`, id(c.params.id), c.user.id);
+    await run(c.env.DB, `DELETE FROM api_tokens WHERE id = ? AND user_id = ? AND kind = 'personal'`, id(c.params.id), c.user.id);
     return json({ ok: true });
   }, { anyWs: true, sessionOnly: true });
 

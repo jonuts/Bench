@@ -177,6 +177,34 @@ npm run deploy
 
 Then each person picks what to get by email in Settings → Notifications.
 
+## Claude
+
+Bench is also a Claude connector, so you can ask Claude “what’s on my plate?”, have it
+file tickets from a conversation, or let Claude Code pick up a ticket, work on it and
+report back on it.
+
+**In Claude** (web, desktop or phone): Settings → Connectors → *Add custom connector*,
+name it Bench, URL `https://benchpm.pages.dev/mcp`. Click *Connect*, sign in to Bench and
+choose *Allow*. Each person connects their own account.
+
+**In Claude Code**: `claude mcp add --transport http bench https://benchpm.pages.dev/mcp`,
+then `/mcp` to sign in. (Or skip signing in by sending an API token:
+`--header "Authorization: Bearer bench_…"`.)
+
+Claude acts as the person who connected it, through the same API as the app, so its work
+shows under their name in the activity feed, and @mentions, assignments and webhooks
+behave as usual. It can read and search tickets, specs, milestones, activity, your inbox and
+My work, and create, update, comment on and link tickets. It can’t change settings,
+passwords or members, or delete anything. Disconnect it in Settings → Claude and other apps.
+
+It costs nothing to run: Bench never calls Claude; each person’s Claude plan covers their use.
+
+How it works: `/mcp` is an MCP server (Streamable HTTP, stateless JSON). Sign-in is OAuth 2.1
+with PKCE: discovery at `/.well-known/oauth-protected-resource` and
+`/.well-known/oauth-authorization-server`, dynamic client registration and client ID
+metadata documents, 24-hour access tokens and rotating refresh tokens. Code is in
+`server/mcp.js` and `server/oauth.js`.
+
 ## GitHub
 
 Settings → GitHub → **Connect GitHub** shows a webhook URL and secret. In each repository:
@@ -265,6 +293,8 @@ server/
   routes/*.js        tickets, relations (links, bulk, move, templates, my work),
                      integrations (inbox, push, tokens, webhooks, GitHub, import),
                      files, specs and demos, account, misc
+  mcp.js             the Claude connector (MCP server at /mcp)
+  oauth.js           sign-in for connected apps (/oauth/*, /.well-known/*)
   notify.js          inbox items, web push, email
   hooks.js           outgoing webhooks
 scripts/setup.mjs    the one-time Cloudflare setup
