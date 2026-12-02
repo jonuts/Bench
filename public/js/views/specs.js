@@ -1,9 +1,9 @@
 // Specs: what you're building, written down and signed off by both partners.
 // Each save is a revision; signing off applies to one revision.
 
-import { html, useEffect, useRef, useState } from 'preact';
+import { html, useCallback, useEffect, useRef, useState } from 'preact';
 import { api, del, get, patch, post } from '../api.js';
-import { SPEC_STATUSES, ago, isClosed, plural, specStatusLabel } from '../format.js';
+import { SPEC_STATUSES, ago, isClosed, plural, specHasLine, specKey, specStatusLabel } from '../format.js';
 import {
   people, go, me, pref, refreshSpecs, setPref, settings, switchWorkspace, useStore, workspace,
 } from '../store.js';
@@ -256,6 +256,56 @@ function History({ spec, versions, onRestored }) {
   </details>`;
 }
 
+// Lines of a spec that can turn into tickets: paragraphs, list items, headings.
+const LINE_SEL = 'p, li, h2, h3, h4, h5, h6';
+const ownText = (el) => {
+  const copy = el.cloneNode(true);
+  copy.querySelectorAll('ul, ol, .spec-line-tools').forEach((n) => n.remove());
+  return copy.textContent.replace(/\s+/g, ' ').trim();
+};
+
+// Adds a "+ ticket" button to each line, and #N badges for tickets made from it.
+function useSpecLines(spec, tickets) {
+  return useCallback((root) => {
+    if (!spec || !tickets) return;
+    root.querySelectorAll('.spec-line-tools').forEach((n) => n.remove());
+    const byKey = new Map();
+    for (const t of tickets) {
+      if (!t.spec_ref) continue;
+      const k = specKey(t.spec_ref);
+      if (!byKey.has(k)) byKey.set(k, []);
+      byKey.get(k).push(t);
+    }
+    root.querySelectorAll(LINE_SEL).forEach((el) => {
+      if (el.tagName === 'P' && el.closest('li')) return; // the list item handles it
+      const text = ownText(el);
+      const key = specKey(text);
+      if (!key) return;
+      el.classList.add('spec-line');
+      const tools = document.createElement('span');
+      tools.className = 'spec-line-tools';
+      tools.contentEditable = 'false';
+      for (const t of byKey.get(key) || []) {
+        const a = document.createElement('a');
+        a.className = 'spec-badge' + (isClosed(t.status) ? ' closed' : '');
+        a.href = '#/t/' + t.number;
+        a.textContent = '#' + t.number;
+        a.title = `${t.title} (${t.status})`;
+        tools.append(a);
+      }
+      const add = document.createElement('a');
+      add.className = 'spec-line-add';
+      add.href = `#/new?spec=${spec.id}&kind=task&ref=${encodeURIComponent(text)}`;
+      add.title = 'Make a ticket from this line';
+      add.setAttribute('aria-label', 'Make a ticket from this line');
+      add.textContent = '+ ticket';
+      tools.append(add);
+      const nested = [...el.children].find((n) => n.tagName === 'UL' || n.tagName === 'OL');
+      if (nested) el.insertBefore(tools, nested); else el.append(tools);
+    });
+  }, [spec?.id, spec?.body, tickets]);
+}
+
 export function SpecPage({ id, route }) {
   const st = useStore();
   const [editing, setEditing] = useState(route.query.get('edit') === '1');
@@ -268,6 +318,7 @@ export function SpecPage({ id, route }) {
     if (data.spec.workspace_id !== workspace()?.id) switchWorkspace(data.spec.workspace_id, { stay: true });
   }, [data]);
   useEffect(() => { if (route.query.get('edit') === '1') go(`/specs/${id}`, { replace: true }); }, []);
+  const decorate = useSpecLines(data?.spec, data?.tickets);
 
   if (error) return html`<div class="page"><${ErrorNote} error=${error} retry=${reload} /><p><a href="#/specs">All specs</a></p></div>`;
   if (loading && !data) return html`<div class="page"><${Loading} /></div>`;
@@ -302,7 +353,7 @@ export function SpecPage({ id, route }) {
         </header>
         <${TitleBlock} spec=${spec} signoffs=${signoffs} onChange=${() => { reload(); refreshSpecs(); }} />
         <article class="doc-wrap">
-          <${Markdown} class="doc" src=${spec.body} onImage=${openImage}
+          <${Markdown} class="doc spec-doc" src=${spec.body} onImage=${openImage} decorate=${decorate}
             empty=${html`<button class="placeholder-btn" onClick=${() => setEditing(true)}>This spec is empty. Write it.</button>`} />
         </article>
         <${History} spec=${spec} versions=${versions} onRestored=${() => { reload(); refreshSpecs(); }} />`}
@@ -318,7 +369,8 @@ export function SpecPage({ id, route }) {
         ${tickets.map((t) => html`<a class=${'trow' + (isClosed(t.status) ? ' closed' : '')} href=${'#/t/' + t.number} key=${t.id}>
           <span class="trow-status"><${Dial} status=${t.status} /></span>
           <span class="trow-num">${t.number}</span>
-          <span class="trow-title"><${KindIcon} kind=${t.kind} /><span dir="auto">${t.title}</span></span>
+          <span class="trow-title"><${KindIcon} kind=${t.kind} /><span dir="auto">${t.title}</span>
+            ${t.spec_ref && !specHasLine(spec.body, t.spec_ref) ? html`<span class="chip small" title=${`From: “${t.spec_ref}”`}>spec line changed</span>` : null}</span>
           <span class="trow-who"><${Avatar} id=${t.assignee_id} size=${20} showEmpty=${false} /></span>
         </a>`)}
       </div>` : html`<p class="muted small">Link tickets to this spec from the ticket’s Spec field, or add one here.</p>`}

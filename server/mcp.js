@@ -7,6 +7,7 @@
 
 import { handle } from './app.js';
 import { ensureSchema } from './db.js';
+import { specHasLine } from './util.js';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const CORS = {
@@ -24,6 +25,7 @@ const INSTRUCTIONS = `Bench is a small project tracker. People work in workspace
 - search_tickets uses Bench's search syntax, e.g. "status:open assignee:me", "kind:bug priority:high", "tag:checkout -status:done", "is:blocked", "parent:12", "due:2026-12", or plain words.
 - Tickets can be assigned to "Claude", a workspace member that stands for you. When asked to pick up Claude's tickets, use my_work with for "claude" (or search "assignee:claude status:open").
 - Working a ticket assigned to Claude: set status "doing" and leave the assignee as Claude. When finished, add_comment saying what changed (link commits or PRs), set status "review", and assign it back to the person who opened it. Never set "done" yourself on a Claude ticket; a person closes it after review.
+- To make tickets from a spec, pass spec and spec_ref (the exact line, e.g. one acceptance criterion) to create_ticket: one ticket per line, and Bench shows it beside that line.
 - You can write specs (create_spec, update_spec; prefer "edits" for small changes) and milestones, but sign-off is for people: you can't sign off a spec or mark it agreed. Editing an agreed spec sends it back to review.
 - Everything you do shows in the activity feed under the person's name, marked "via Claude", so keep comments short and useful.`;
 
@@ -76,6 +78,7 @@ const TOOLS = [
         parent: { type: 'integer', description: 'Make it a subtask of this ticket number' },
         milestone: { type: 'string', description: 'Milestone title or id' },
         spec: { type: 'string', description: 'Spec this ticket implements (id or title)' },
+        spec_ref: { type: 'string', description: 'The line or paragraph of the spec this ticket is for, copied from the spec (needs "spec"). Bench shows the ticket next to that line.' },
         page_url: { type: 'string', description: 'Page on the website this is about' },
         workspace: ws,
       },
@@ -374,6 +377,11 @@ const handlers = {
     if (t.page_url) more.push(`Page: ${t.page_url}`);
     if (d.parent) more.push(`Subtask of #${d.parent.number} ${d.parent.title} (${d.parent.status})`);
     if (more.length) lines.push(more.join(' · '));
+    if (d.spec_source) {
+      const src = d.spec_source;
+      lines.push('', `## From spec “${src.title}” (id ${src.id}, ${src.status})`, `> ${src.ref.replace(/\n/g, '\n> ')}`);
+      if (src.changed) lines.push('Note: this line has since changed or been removed in the spec; check the spec before working from it.');
+    }
     lines.push('', '## Description', t.body?.trim() || '(none)');
     if (d.subtasks?.length) lines.push('', '## Subtasks', ...d.subtasks.map((x) => `- #${x.number} [${x.status}] ${x.title}${x.assignee_id ? ' · ' + person(m, x.assignee_id, s.user.id) : ''}`));
     if (d.links?.length) {
@@ -410,6 +418,12 @@ const handlers = {
     if (a.parent) body.parent_number = a.parent;
     if (a.milestone) body.milestone_id = await findMilestone(api, wsId, a.milestone);
     if (a.spec) body.spec_id = await findSpec(api, wsId, a.spec);
+    if (a.spec_ref) {
+      if (!body.spec_id) throw new ToolError('spec_ref needs "spec" too.');
+      const { spec } = await api.call('GET', `/specs/${body.spec_id}`, undefined, wsId);
+      if (!specHasLine(spec.body, a.spec_ref)) throw new ToolError(`That line isn’t in the spec “${spec.title}”. Copy it from get_spec.`);
+      body.spec_ref = a.spec_ref;
+    }
     for (const k of Object.keys(body)) if (body[k] === undefined) delete body[k];
     const { ticket } = await api.call('POST', '/tickets', body, wsId);
     return `Created ${ticketLine(ticket, s.members, s.user.id)}\nLink: ${api.origin}/#/t/${ticket.number}?ws=${wsId}`;
@@ -503,7 +517,10 @@ const handlers = {
     const signed = d.signoffs.filter((x) => x.version === sp.version).map((x) => person(s.members, x.user_id, s.user.id));
     lines.push(`Signed off on this revision by: ${signed.join(', ') || 'nobody yet'}`);
     lines.push('', sp.body?.trim() || '(empty)');
-    if (d.tickets.length) lines.push('', '## Tickets', ...d.tickets.map((t) => `- #${t.number} [${t.status}] ${t.title}`));
+    if (d.tickets.length) {
+      lines.push('', '## Tickets', ...d.tickets.map((t) => `- #${t.number} [${t.status}] ${t.title}${t.spec_ref
+        ? ` · from the line “${t.spec_ref.replace(/\s+/g, ' ').slice(0, 120)}”${specHasLine(sp.body, t.spec_ref) ? '' : ' (that line has since changed)'}` : ''}`));
+    }
     if (d.demos.length) lines.push('', '## Demos', ...d.demos.map((x) => `- ${x.title} (${x.device})`));
     return lines.join('\n');
   },

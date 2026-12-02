@@ -93,7 +93,7 @@ export function toggleTask(src, n) {
   });
 }
 
-export function Markdown({ src, class: cls = '', onImage, onToggleTask, empty }) {
+export function Markdown({ src, class: cls = '', onImage, onToggleTask, empty, decorate }) {
   const ref = useRef();
   const out = useMemo(() => renderMarkdown(src), [src]);
   useEffect(() => {
@@ -111,7 +111,8 @@ export function Markdown({ src, class: cls = '', onImage, onToggleTask, empty })
         cb.onchange = () => onToggleTask(i);
       });
     }
-  }, [out, onImage, onToggleTask]);
+    if (decorate) decorate(ref.current);
+  }, [out, onImage, onToggleTask, decorate]);
   if (!String(src || '').trim()) return empty || null;
   return html`<div ref=${ref} class=${'md ' + cls} dangerouslySetInnerHTML=${{ __html: out }}></div>`;
 }

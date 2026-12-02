@@ -307,6 +307,19 @@ function MoreMenu({ t, onRemove }) {
   </span>`;
 }
 
+// The spec line a ticket was made from. On a new ticket it warns gently when
+// the spec isn't signed off yet; on a ticket it says if the line has changed.
+function SpecSource({ spec, text, changed, fresh }) {
+  const title = spec?.title || 'the spec';
+  return html`<aside class="spec-source">
+    <p class="small"><${Icon} name="file-text" size=${13} /> From ${spec ? html`<a href=${'#/specs/' + spec.id}>${title}</a>` : title}
+      ${changed ? html` <span class="chip small" title="The spec has been edited since this ticket was made">spec text changed</span>` : null}</p>
+    <blockquote dir="auto">${text}</blockquote>
+    ${fresh && spec && spec.status !== 'agreed' && spec.status !== 'shipped'
+      ? html`<p class="small muted">This spec isn’t signed off yet, so this line may still change.</p>` : null}
+  </aside>`;
+}
+
 export function TicketPage({ id }) {
   const st = useStore();
   const { data, error, loading, reload, setData } = useAsync(() => get(`/tickets/${id}`), [id, st.tick]);
@@ -405,6 +418,7 @@ export function TicketPage({ id }) {
     </header>
     <div class="ticket-grid">
       <div class="ticket-main">
+        ${data.spec_source && html`<${SpecSource} spec=${data.spec_source} text=${data.spec_source.ref} changed=${data.spec_source.changed} />`}
         <${Description} value=${t.body} onSave=${(body) => update({ body })} />
 
         <${Subtasks} t=${t} subtasks=${subtasks} onChanged=${reload} />
@@ -503,10 +517,20 @@ export function NewTicketPage({ route }) {
   const st = useStore();
   useEffect(() => { if (!st.templates) refreshTemplates().catch(() => {}); }, [st.templates, st.session.workspace?.id]);
   const [tpl, setTpl] = useState(null);
+  // Made from a line of a spec: the line becomes the title and the description.
+  const ref = (q.get('ref') || '').trim();
+  const refTitle = (t) => {
+    const one = t.replace(/\s+/g, ' ').replace(/[.:;,]+$/, '');
+    if (one.length <= 90) return one;
+    const cut = one.slice(0, 90);
+    return cut.slice(0, cut.lastIndexOf(' ') > 50 ? cut.lastIndexOf(' ') : 90) + '…';
+  };
   const blank = () => ({
     kind: q.get('kind') || pref('lastKind', 'feedback'),
-    title: q.get('title') || '',
-    body: '',
+    title: q.get('title') || (ref ? refTitle(ref) : ''),
+    // The quote above the form shows the line; the description only needs it when the title had to be cut short.
+    body: ref && refTitle(ref).endsWith('…') ? `> ${ref}\n` : '',
+    spec_ref: ref,
     page_url: q.get('url') || '',
     status: q.get('status') || 'new',
     priority: 'normal',
@@ -557,6 +581,7 @@ export function NewTicketPage({ route }) {
         assignee_id: f.assignee_id ? Number(f.assignee_id) : null,
         milestone_id: f.milestone_id ? Number(f.milestone_id) : null,
         spec_id: f.spec_id ? Number(f.spec_id) : null,
+        spec_ref: f.spec_id && String(f.spec_id) === String(q.get('spec')) ? f.spec_ref : '',
         due_date: f.due_date || null,
         parent_number: f.parent_number ? Number(String(f.parent_number).replace('#', '')) : null,
         file_ids: files.map((x) => x.id),
@@ -566,7 +591,7 @@ export function NewTicketPage({ route }) {
       refreshViews();
       if (another) {
         toast(`Created #${r.ticket.number}. Ready for the next one.`);
-        setF((x) => ({ ...x, title: '', body: tpl ? tpl.body : '', tags: x.tags, due_date: '' }));
+        setF((x) => ({ ...x, title: '', body: tpl ? tpl.body : '', tags: x.tags, due_date: '', spec_ref: '' }));
         setFiles([]);
         titleRef.current?.focus();
       } else {
@@ -583,6 +608,7 @@ export function NewTicketPage({ route }) {
     <${DropVeil} show=${dropping} />
     <a class="back" href=${'#' + (sessionStorage.getItem('bench:lastList') || ticketsUrl('status:open'))}><${Icon} name="chevron-left" size=${15} /> Tickets</a>
     <h1>${f.parent_number ? `New subtask of #${String(f.parent_number).replace('#', '')}` : 'New ticket'}</h1>
+    ${f.spec_ref && html`<${SpecSource} spec=${st.specs.find((x) => String(x.id) === String(f.spec_id))} text=${f.spec_ref} fresh />`}
     <form class="form" onSubmit=${(e) => { e.preventDefault(); submit(false); }}>
       ${st.templates?.length ? html`<div class="templates-row" role="group" aria-label="Templates">
         <span class="field-label">Start from</span>
@@ -641,7 +667,7 @@ export function NewTicketPage({ route }) {
         <label class="field"><span class="field-label">Milestone</span>
           <select value=${f.milestone_id} onChange=${set('milestone_id')}><${MilestoneOptions} /></select></label>
         <label class="field"><span class="field-label">Spec</span>
-          <select value=${f.spec_id} onChange=${set('spec_id')}><${SpecOptions} /></select></label>
+          <select value=${f.spec_id} onChange=${set('spec_id')}><${SpecOptions} current=${Number(f.spec_id) || null} /></select></label>
         <label class="field"><span class="field-label">Due</span>
           <input type="date" value=${f.due_date} onInput=${set('due_date')} /></label>
         <label class="field"><span class="field-label">Repeat</span>

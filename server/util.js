@@ -102,3 +102,24 @@ export const PRIORITIES = ['urgent', 'high', 'normal', 'low'];
 export const SPEC_STATUSES = ['draft', 'review', 'agreed', 'shipped'];
 export const REPEATS = ['daily', 'weekdays', 'weekdays-mf', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'];
 export const LINK_KINDS = ['blocks', 'relates', 'duplicates'];
+
+// Loose form of a spec line for matching a ticket to the line it came from:
+// ignores Markdown markers, punctuation, case and spacing. The same function
+// lives in public/js/format.js; keep them in step.
+export function specKey(s) {
+  return String(s || '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\]\([^)]*\)/g, ']')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm, '')
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+// Is this line still in the spec (anywhere, as a run of whole words)?
+export function specHasLine(body, ref) {
+  const k = specKey(ref);
+  return !k || ` ${specKey(body)} `.includes(` ${k} `);
+}

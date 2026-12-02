@@ -5,7 +5,7 @@ import { findMentions, notify, wsMembers } from '../notify.js';
 import { DEFAULT_ORDER, parseQuery } from '../query.js';
 import {
   CLOSED, KINDS, OPEN, PRIORITIES, REPEATS, STATUSES, all, bad, dateOrNull, first, forbidden, has, id, json, normalizeTags,
-  notFound, now, oneOf, readJson, run, str,
+  notFound, now, oneOf, readJson, run, specHasLine, str,
 } from '../util.js';
 
 const LIST_COLUMNS = `t.id, t.number, t.title, t.kind, t.status, t.priority, t.assignee_id, t.milestone_id, t.spec_id, t.tags,
@@ -59,6 +59,7 @@ export async function cleanFields(c, b) {
   if (has(b, 'tags')) f.tags = normalizeTags(b.tags);
   if (has(b, 'due_date')) f.due_date = dateOrNull(b.due_date);
   if (has(b, 'page_url')) f.page_url = str(b.page_url, 1000);
+  if (has(b, 'spec_ref')) f.spec_ref = String(b.spec_ref ?? '').trim().slice(0, 2000);
   if (has(b, 'repeat')) f.repeat = b.repeat ? oneOf(b.repeat, REPEATS, 'repeat') : '';
   if (has(b, 'position')) {
     const p = Number(b.position);
@@ -77,6 +78,9 @@ export async function cleanFields(c, b) {
     if (!ref || !(await first(db, sql, ref, c.ws.id))) throw bad(`Unknown ${key.replace('_id', '')}`);
     f[key] = ref;
   }
+  // A new or removed spec link forgets the old source line, unless one is given.
+  if (has(b, 'spec_id') && !has(b, 'spec_ref')) f.clearRef = true;
+  if (f.spec_ref && has(b, 'spec_id') && !f.spec_id) throw bad('A spec line needs a spec');
   if (has(b, 'parent_number')) {
     if (!b.parent_number) f.parent_id = null;
     else {
@@ -227,6 +231,10 @@ export async function nextNumber(c) {
 // the change in the timeline, notifies people and rolls recurring tickets.
 export async function applyUpdate(c, ticket, f, { quiet = false } = {}) {
   const db = c.env.DB;
+  if (f.clearRef) {
+    delete f.clearRef;
+    if ((f.spec_id ?? null) !== (ticket.spec_id ?? null)) f.spec_ref = '';
+  }
   if (has(f, 'parent_id') && f.parent_id) await checkParent(db, ticket.id, f.parent_id);
   if (f.status && f.status !== ticket.status && !has(f, 'position')) f.position = await topPosition(c, f.status);
   let justClosed = false;
@@ -238,7 +246,7 @@ export async function applyUpdate(c, ticket, f, { quiet = false } = {}) {
   }
   const changes = [];
   for (const [k, v] of Object.entries(f)) {
-    if (k === 'position' || k === 'closed_at') continue;
+    if (k === 'position' || k === 'closed_at' || k === 'spec_ref') continue;
     if ((ticket[k] ?? null) === (v ?? null)) continue;
     if (k === 'body') changes.push({ field: 'body' });
     else if (k === 'parent_id') {
@@ -302,11 +310,11 @@ export default function (route) {
     const status = f.status || 'new';
     const t = now();
     const row = await first(db,
-      `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, assignee_id, milestone_id, spec_id, tags, due_date, page_url,
+      `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, assignee_id, milestone_id, spec_id, spec_ref, tags, due_date, page_url,
          position, parent_id, repeat, created_by, updated_by, created_at, updated_at, closed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, number`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, number`,
       c.ws.id, await nextNumber(c), f.title, f.body || '', f.kind || 'task', status, f.priority || 'normal', f.assignee_id ?? null, f.milestone_id ?? null,
-      f.spec_id ?? null, f.tags || '', f.due_date ?? null, f.page_url || '', await topPosition(c, status), f.parent_id ?? null, f.repeat || '',
+      f.spec_id ?? null, f.spec_id ? f.spec_ref || '' : '', f.tags || '', f.due_date ?? null, f.page_url || '', await topPosition(c, status), f.parent_id ?? null, f.repeat || '',
       c.user.id, c.user.id, t, t, CLOSED.includes(status) ? t : null);
     const fileIds = (Array.isArray(b.file_ids) ? b.file_ids : []).map(id).filter(Boolean).slice(0, 50);
     if (fileIds.length) {
@@ -325,7 +333,7 @@ export default function (route) {
   route('GET', '/api/tickets/:id', async (c) => {
     const db = c.env.DB;
     const ticket = await getTicket(c, id(c.params.id));
-    const [timeline, files, subtasks, links, refs, parent] = await Promise.all([
+    const [timeline, files, subtasks, links, refs, parent, spec] = await Promise.all([
       all(db, `SELECT * FROM comments WHERE parent_type = 'ticket' AND parent_id = ? ORDER BY id`, ticket.id),
       all(db, `SELECT * FROM files WHERE parent_type = 'ticket' AND parent_id = ? ORDER BY id`, ticket.id),
       all(db, `SELECT id, number, title, status, kind, priority, assignee_id, due_date FROM tickets WHERE parent_id = ?
@@ -336,9 +344,14 @@ export default function (route) {
                ORDER BY 1`, ticket.id, ticket.id),
       all(db, `SELECT * FROM ticket_refs WHERE ticket_id = ? ORDER BY id`, ticket.id),
       ticket.parent_id ? first(db, `SELECT number, title, status FROM tickets WHERE id = ?`, ticket.parent_id) : null,
+      ticket.spec_id ? first(db, `SELECT id, title, status, body FROM specs WHERE id = ?`, ticket.spec_id) : null,
     ]);
+    // The spec line this ticket was made from, and whether it has since changed.
+    const spec_source = spec && ticket.spec_ref
+      ? { id: spec.id, title: spec.title, status: spec.status, ref: ticket.spec_ref, changed: !specHasLine(spec.body, ticket.spec_ref) }
+      : null;
     await run(db, `INSERT OR REPLACE INTO ticket_reads (user_id, ticket_id, read_at) VALUES (?, ?, ?)`, c.user.id, ticket.id, now());
-    return json({ ticket, timeline, files, subtasks, links, refs, parent });
+    return json({ ticket, timeline, files, subtasks, links, refs, parent, spec_source });
   });
 
   route('PATCH', '/api/tickets/:id', async (c) => {
