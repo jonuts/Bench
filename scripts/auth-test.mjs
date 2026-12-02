@@ -104,5 +104,23 @@ res = await fetch(BASE + '/oauth/authorize', { method: 'POST', headers: { 'conte
 html = await res.text();
 ok(html.includes('Connect Claude to Bench?') && html.includes('Dana'), 'connector page: signed in by code → Allow screen');
 
+// self-serve sign-up (no invite): a new person gets an account and a first workspace
+const N = client();
+r = await N.post('/signup/code', { email: 'New.Person@Example.com' });
+const sdev = r.data.dev_code;
+ok(r.data.sent && /^\d{6}$/.test(sdev), 'sign-up code sent');
+r = await N.post('/signup', { name: 'New Person', email: 'new.person@example.com', code: '000000', workspace_name: 'Nope' });
+ok(r.status === 400, 'sign-up with a wrong code refused');
+r = await N.post('/signup', { name: 'New Person', email: 'new.person@example.com', code: sdev, workspace_name: '   ' });
+ok(r.status === 400 && /workspace/i.test(r.data.error), 'sign-up needs a workspace name');
+const sdev2 = sdev; // …and that mistake didn’t use the code up
+// the same code, sent by six requests at once, may only work once
+const tries = await Promise.all(Array.from({ length: 6 }, () => client().post('/signup', { name: 'New Person', email: 'new.person@example.com', code: sdev2, workspace_name: 'Mine' })));
+ok(tries.filter((x) => x.status === 200).length === 1, `one code, six simultaneous uses: ${tries.filter((x) => x.status === 200).length} worked`);
+const won = tries.find((x) => x.status === 200);
+ok(won && won.data.user.email === 'new.person@example.com' && won.data.workspace.name === 'Mine' && won.data.workspaces.length === 1, 'sign-up made the account and its first workspace');
+r = await client().post('/signup', { name: 'New Person', email: 'new.person@example.com', code: sdev2, workspace_name: 'Again' });
+ok(r.status === 400, 'a used sign-up code can’t be used again');
+
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);
