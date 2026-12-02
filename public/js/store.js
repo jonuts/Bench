@@ -32,6 +32,9 @@ export function useStore() {
 export const me = () => state.session?.user;
 export const members = () => state.session?.members || [];
 export const activeMembers = () => members().filter((m) => !m.disabled);
+// People only: leaves out Claude (an agent member you can assign tickets to,
+// but who can't be @mentioned or sign off specs).
+export const people = () => activeMembers().filter((m) => m.kind !== 'agent');
 export const member = (id) => members().find((m) => m.id === id);
 export const firstName = (id) => (member(id)?.name || 'Someone').split(/\s+/)[0];
 export const settings = () => state.session?.settings || {};

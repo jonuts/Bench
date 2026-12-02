@@ -1,7 +1,7 @@
 // Ticket links (blocks / relates / duplicates), bulk edits, moving tickets
 // between workspaces, ticket templates and the cross-workspace "My work".
 
-import { getMemberships, logActivity } from '../db.js';
+import { agentId, getMemberships, logActivity } from '../db.js';
 import {
   KINDS, LINK_KINDS, PRIORITIES, all, bad, first, forbidden, has, id, json, normalizeTags, notFound, now, oneOf, readJson, run, str,
 } from '../util.js';
@@ -46,8 +46,8 @@ async function moveTicket(c, t, target) {
     db.prepare(`UPDATE files SET workspace_id = ? WHERE parent_type = 'ticket' AND parent_id = ?`).bind(target.id, t.id),
     db.prepare(`UPDATE ticket_refs SET workspace_id = ? WHERE ticket_id = ?`).bind(target.id, t.id),
     db.prepare(`DELETE FROM notifications WHERE target_type = 'ticket' AND target_id = ?`).bind(t.id),
-    db.prepare(`INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at) VALUES ('ticket', ?, ?, '', ?, ?)`)
-      .bind(t.id, c.user.id, JSON.stringify([{ field: 'moved', from: `${from.name} #${t.number}`, to: `${target.name} #${number}` }]), ts),
+    db.prepare(`INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at, via) VALUES ('ticket', ?, ?, '', ?, ?, ?)`)
+      .bind(t.id, c.user.id, JSON.stringify([{ field: 'moved', from: `${from.name} #${t.number}`, to: `${target.name} #${number}` }]), ts, c.via || null),
   ]);
   await logActivity(c, { verb: 'moved', type: 'ticket', targetId: t.id, title: t.title, data: { number: t.number, to: target.name } });
   c.ws = target;
@@ -156,10 +156,12 @@ export default function (route) {
   });
 
   // ---------- my work, across every workspace ----------
+  // ?for=claude: open tickets assigned to Claude, in the workspaces you're in.
   route('GET', '/api/mywork', async (c) => {
     const db = c.env.DB;
     const memberships = await getMemberships(db, c.user.id);
-    if (!memberships.length) return json({ tickets: [], workspaces: [] });
+    const assignee = c.url.searchParams.get('for') === 'claude' ? await agentId(db) : c.user.id;
+    if (!memberships.length || !assignee) return json({ tickets: [], workspaces: [] });
     const ids = memberships.map((w) => w.id);
     const tickets = await all(db,
       `SELECT t.id, t.number, t.title, t.kind, t.status, t.priority, t.due_date, t.tags, t.workspace_id, t.updated_at, t.repeat,
@@ -171,7 +173,7 @@ export default function (route) {
           AND t.status IN ('new','todo','doing','review')
         ORDER BY t.due_date IS NULL, t.due_date,
           CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.updated_at DESC
-        LIMIT 500`, ...ids, c.user.id);
+        LIMIT 500`, ...ids, assignee);
     return json({ tickets, workspaces: memberships.map((w) => ({ id: w.id, name: w.name })) });
   }, { anyWs: true });
 

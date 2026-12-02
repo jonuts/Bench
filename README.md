@@ -46,6 +46,8 @@ and R2 (images), all on the free tier.
 - **Calendar**: tickets on their due dates by month; drag to reschedule, or drag in from
   “No due date”. Milestones show on their target dates. On phones it’s an agenda list.
 - **My work**: every open ticket assigned to you, across all your workspaces, by due date.
+- **Assign tickets to Claude**: a *Claude* member in every workspace; ask Claude to pick up
+  its tickets through the connector, and its work shows as “Jonah (via Claude)”.
 - **@mentions and Inbox**: `@dana` in a comment or description notifies her. The Inbox
   collects mentions, assignments, and comments on or closes of tickets you opened or own,
   from every workspace.
@@ -247,8 +249,14 @@ choose *Allow*. Each person connects their own account.
 then `/mcp` to sign in. (Or skip signing in by sending an API token:
 `--header "Authorization: Bearer bench_…"`.)
 
+**Hand tickets to Claude**: every workspace has a *Claude* member (marked *Agent*). Assign
+tickets to it, then tell Claude “pick up my Claude tickets”. It works them, comments with what
+changed, sets them to *Review* and assigns them back to whoever opened them; a person closes
+them. Claude never gets notifications or emails, can’t be @mentioned, can’t sign in, and
+doesn’t count towards spec sign-offs. Owners can remove it in Settings → People (and add it back).
+
 Claude acts as the person who connected it, through the same API as the app, so its work
-shows under their name in the activity feed, and @mentions, assignments and webhooks
+shows under their name, marked “via Claude”, in the activity feed, and @mentions, assignments and webhooks
 behave as usual. It can read and search tickets, specs, milestones, activity, your inbox and
 My work, and create, update, comment on and link tickets. It can’t change settings,
 passwords or members, or delete anything. Disconnect it in Settings → Claude and other apps.

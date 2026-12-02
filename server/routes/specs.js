@@ -19,7 +19,7 @@ async function specHere(c, specId) {
 
 async function maybeAgree(c, spec) {
   const db = c.env.DB;
-  const members = (await getMembers(db, c.ws.id)).filter((m) => !m.disabled);
+  const members = (await getMembers(db, c.ws.id)).filter((m) => !m.disabled && m.kind !== 'agent');
   const signed = await all(db, `SELECT user_id FROM signoffs WHERE spec_id = ? AND version = ?`, spec.id, spec.version);
   const ids = new Set(signed.map((s) => s.user_id));
   if (members.length && members.every((m) => ids.has(m.id)) && ['draft', 'review'].includes(spec.status)) {

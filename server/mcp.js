@@ -22,7 +22,9 @@ const INSTRUCTIONS = `Bench is a small project tracker. People work in workspace
 - Starting work on a ticket: set status "doing" and assignee "me". Finishing: add_comment saying what changed (link commits or PRs), then set "review" or "done".
 - Descriptions are Markdown. "- [ ] step" is a checklist, "#12" links ticket 12, "@name" mentions and notifies someone.
 - search_tickets uses Bench's search syntax, e.g. "status:open assignee:me", "kind:bug priority:high", "tag:checkout -status:done", "is:blocked", "parent:12", "due:2026-12", or plain words.
-- Everything you do shows in the workspace's activity feed under the person's name, so keep comments short and useful.`;
+- Tickets can be assigned to "Claude", a workspace member that stands for you. When asked to pick up Claude's tickets, use my_work with for "claude" (or search "assignee:claude status:open").
+- Working a ticket assigned to Claude: set status "doing" and leave the assignee as Claude. When finished, add_comment saying what changed (link commits or PRs), set status "review", and assign it back to the person who opened it. Never set "done" yourself on a Claude ticket; a person closes it after review.
+- Everything you do shows in the activity feed under the person's name, marked "via Claude", so keep comments short and useful.`;
 
 const ws = { type: 'string', description: 'Workspace name or id. Leave out for the default workspace.' };
 const num = { type: 'integer', description: 'Ticket number, e.g. 12 for #12' };
@@ -124,8 +126,8 @@ const TOOLS = [
   {
     name: 'my_work',
     title: 'My work',
-    description: 'Open tickets assigned to this person in every workspace, soonest due first.',
-    inputSchema: { type: 'object', properties: {} },
+    description: 'Open tickets assigned to this person in every workspace, soonest due first. With for "claude": the tickets assigned to Claude instead, i.e. the work handed to you.',
+    inputSchema: { type: 'object', properties: { for: { type: 'string', enum: ['me', 'claude'], default: 'me', description: '"me" for this person’s tickets, "claude" for tickets assigned to Claude' } } },
     annotations: RO,
   },
   {
@@ -269,7 +271,7 @@ const handlers = {
     const out = [];
     for (const w of s.workspaces) {
       const sw = await api.session(w.id);
-      out.push(`- ${w.name} (id ${w.id}, ticket key ${sw.workspace.key})${w.id === s.workspace?.id ? ' [default]' : ''}: ${sw.members.filter((m) => !m.disabled).map((m) => m.name + (m.id === s.user.id ? ' (you)' : '')).join(', ')}`);
+      out.push(`- ${w.name} (id ${w.id}, ticket key ${sw.workspace.key})${w.id === s.workspace?.id ? ' [default]' : ''}: ${sw.members.filter((m) => !m.disabled).map((m) => m.name + (m.id === s.user.id ? ' (you)' : m.kind === 'agent' ? ' (agent: assign tickets here to hand them to Claude)' : '')).join(', ')}`);
     }
     return `You are signed in as ${s.user.name} (${s.user.email}).\n\n${out.join('\n')}`;
   },
@@ -319,7 +321,7 @@ const handlers = {
     if (items.length && keep) {
       lines.push('', `## Discussion${items.length > keep ? ` (last ${keep} of ${items.length})` : ''}`);
       for (const c of items.slice(-keep)) {
-        const who = c.user_id ? person(m, c.user_id, s.user.id) : 'GitHub';
+        const who = (c.user_id ? person(m, c.user_id, s.user.id) : 'GitHub') + (c.via ? ` via ${c.via}` : '');
         let changes = [];
         try { changes = c.changes ? JSON.parse(c.changes) : []; } catch { /* ignore */ }
         if (c.body) lines.push(`**${who}**, ${day(c.created_at)}${changes.length ? ` (${describeChanges(changes, m)})` : ''}:`, c.body.trim(), '');
@@ -381,13 +383,14 @@ const handlers = {
     return `#${a.number} ${words[a.kind]} #${a.other}.`;
   },
 
-  async my_work(api) {
+  async my_work(api, a = {}) {
     const s = await api.session();
-    const { tickets, workspaces } = await api.call('GET', '/mywork');
-    if (!tickets.length) return 'Nothing open is assigned to you.';
+    const claude = String(a.for || '').toLowerCase() === 'claude';
+    const { tickets, workspaces } = await api.call('GET', claude ? '/mywork?for=claude' : '/mywork');
+    if (!tickets.length) return claude ? 'Nothing open is assigned to Claude.' : 'Nothing open is assigned to you.';
     const names = new Map(workspaces.map((w) => [w.id, w.name]));
     const today = new Date().toISOString().slice(0, 10);
-    const out = [`${tickets.length} open ticket${tickets.length === 1 ? '' : 's'} assigned to ${s.user.name}:`];
+    const out = [`${tickets.length} open ticket${tickets.length === 1 ? '' : 's'} assigned to ${claude ? 'Claude' : s.user.name}:`];
     let ws = null;
     const sorted = [...tickets].sort((x, y) => x.workspace_id - y.workspace_id);
     for (const t of sorted) {
@@ -463,7 +466,7 @@ const handlers = {
     return `Recent activity in ${s.workspace.name}:\n` + items.slice(0, limit).map((x) => {
       let data = {};
       try { data = x.data ? JSON.parse(x.data) : {}; } catch { /* ignore */ }
-      const who = x.user_id ? person(s.members, x.user_id, s.user.id) : 'GitHub';
+      const who = (x.user_id ? person(s.members, x.user_id, s.user.id) : 'GitHub') + (x.via ? ` via ${x.via}` : '');
       const what = x.target_type === 'ticket' && (x.ticket_number || data.number) ? `ticket #${x.ticket_number || data.number} ${x.title || ''}` : `${x.target_type} “${x.title || ''}”`;
       const detail = data.changes?.length ? ` (${describeChanges(data.changes, s.members)})` : data.excerpt ? `: “${data.excerpt.replace(/\n/g, ' ').slice(0, 120)}”` : '';
       const verbs = { commented: 'commented on', signed: 'signed off', unsigned: 'withdrew sign-off on', status: 'changed the status of', linked: 'linked GitHub to' };

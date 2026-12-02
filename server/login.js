@@ -35,7 +35,7 @@ export async function sendCode(c, email, purpose) {
   await bumpThrottle(db, 'code-mail:' + email);
   // Only accounts that exist get a login code, but we don't say which do.
   if (purpose === 'login') {
-    const u = await first(db, `SELECT id FROM users WHERE email = ? AND disabled = 0`, email);
+    const u = await first(db, `SELECT id FROM users WHERE email = ? AND disabled = 0 AND kind = 'person'`, email);
     if (!u) return { sent: true };
   }
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');

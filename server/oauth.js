@@ -237,7 +237,7 @@ async function authorize(c) {
           if (r.dev_code) p.dev_code = r.dev_code;
         } else {
           const email = await checkCode(c, p.email, p.code, 'login');
-          const u = await first(db, `SELECT id, name, email FROM users WHERE email = ? AND disabled = 0`, email);
+          const u = await first(db, `SELECT id, name, email FROM users WHERE email = ? AND disabled = 0 AND kind = 'person'`, email);
           if (!u) throw new HttpError(400, 'There’s no Bench account for that email.');
           setCookie = await createSession(c, u.id);
           user = u;
@@ -252,7 +252,7 @@ async function authorize(c) {
       const key = 'login:' + (c.request.headers.get('cf-connecting-ip') || 'local');
       try {
         await checkThrottle(db, key);
-        const u = await first(db, `SELECT * FROM users WHERE email = ? AND disabled = 0`, String(p.email || '').trim().toLowerCase());
+        const u = await first(db, `SELECT * FROM users WHERE email = ? AND disabled = 0 AND kind = 'person'`, String(p.email || '').trim().toLowerCase());
         if (u && (await verifyPassword(String(p.password || ''), u.pass_hash))) {
           await clearThrottle(db, key);
           setCookie = await createSession(c, u.id);

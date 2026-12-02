@@ -37,16 +37,22 @@ async function tokenUser(c) {
   const m = key ? [null, key.trim()] : (c.request.headers.get('authorization') || '').match(/^Bearer\s+(\S+)$/i);
   if (!m) return undefined;
   const row = await first(c.env.DB,
-    `SELECT t.id AS token_id, t.last_used_at, t.expires_at, t.kind, u.id, u.name, u.email, u.role, u.color, u.last_read_activity
-       FROM api_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ? AND u.disabled = 0`, await sha256hex(m[1]));
+    `SELECT t.id AS token_id, t.last_used_at, t.expires_at, t.kind, g.client_name, u.id, u.name, u.email, u.role, u.color, u.last_read_activity
+       FROM api_tokens t JOIN users u ON u.id = t.user_id LEFT JOIN oauth_grants g ON g.id = t.grant_id
+      WHERE t.token_hash = ? AND u.disabled = 0`, await sha256hex(m[1]));
   if (!row || (row.expires_at && row.expires_at < now())) {
     throw new HttpError(401, 'That API token isn’t valid (it may have expired or been revoked)', {}, {
       'www-authenticate': `Bearer resource_metadata="${c.url.origin}/.well-known/oauth-protected-resource"`,
     });
   }
   c.tokenKind = row.kind;
+  // Work done through a connected app (Claude, via OAuth) is labelled with
+  // the app's name: "Jonah (via Claude)". The name comes from the grant the
+  // person approved, not from anything the request says about itself.
+  if (row.kind === 'oauth') c.via = String(row.client_name || '').trim().slice(0, 40) || 'an app';
   delete row.expires_at;
   delete row.kind;
+  delete row.client_name;
   if (!row.last_used_at || Date.now() - Date.parse(row.last_used_at) > 3600e3) {
     c.ctx?.waitUntil?.(run(c.env.DB, `UPDATE api_tokens SET last_used_at = ? WHERE id = ?`, now(), row.token_id));
   }

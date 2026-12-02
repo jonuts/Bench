@@ -286,7 +286,7 @@ function Claude() {
         <li>That’s it: it works in Claude on your phone and in Claude Code too. Try “What’s on my plate in Bench?”</li>
       </ol>
       <p class="small">Claude Code on its own: <code>claude mcp add --transport http bench ${url}</code>, then run <code>/mcp</code> in Claude Code to sign in.</p>
-      <p class="small muted">Claude acts as you: tickets it creates or changes show your name in the activity feed. It can’t change your password, settings or members.</p>
+      <p class="small muted">Claude acts as you: tickets it creates or changes show as “you (via Claude)” in the activity feed. It can’t change your password, settings or members. To hand Claude a ticket, assign it to Claude and say “pick up my Claude tickets”.</p>
     </details>
     ${list?.length ? html`<h3 class="sub-h">Connected</h3><ul class="plain-list">${list.map((g) => html`<li key=${g.id}>
       <${Icon} name="plug" size=${15} /><strong>${g.client_name}</strong>
@@ -472,10 +472,13 @@ export function SettingsPage({ route }) {
       <ul class="people">
         ${members().map((m) => html`<li key=${m.id} class=${m.disabled ? 'disabled' : ''}>
           <${Avatar} id=${m.id} size=${30} />
-          <span class="person"><strong>${m.name}${m.id === user.id ? ' (you)' : ''}</strong>
-            <span class="muted small">${m.email}${m.role === 'owner' ? ', owner' : ''}</span></span>
+          ${m.kind === 'agent'
+            ? html`<span class="person"><strong>${m.name}</strong><span class="agent-badge">Agent</span>
+                <span class="muted small">Assign tickets to Claude, then ask Claude to pick them up through the connector.</span></span>`
+            : html`<span class="person"><strong>${m.name}${m.id === user.id ? ' (you)' : ''}</strong>
+                <span class="muted small">${m.email}${m.role === 'owner' ? ', owner' : ''}</span></span>`}
           ${m.id !== user.id && !m.disabled && html`<span class="row gap">
-            ${st.session.auth?.password && html`<button class="btn ghost small" onClick=${async () => { const r = await run(() => post(`/members/${m.id}/reset`)); if (r) setReset({ ...r, name: m.name }); }}>
+            ${st.session.auth?.password && m.kind !== 'agent' && html`<button class="btn ghost small" onClick=${async () => { const r = await run(() => post(`/members/${m.id}/reset`)); if (r) setReset({ ...r, name: m.name }); }}>
               <${Icon} name="key-round" size=${14} /> Reset link</button>`}
             ${user.role === 'owner' && html`<button class="btn ghost danger small" onClick=${() => {
               if (confirm(`Remove ${m.name} from ${s.workspace_name}? Their tickets and comments stay.`)) run(() => del(`/members/${m.id}`), 'Removed');
@@ -483,6 +486,9 @@ export function SettingsPage({ route }) {
           </span>`}
         </li>`)}
       </ul>
+      ${user.role === 'owner' && !members().some((m) => m.kind === 'agent') && html`<p class="small">
+        <button class="link-btn" onClick=${() => run(() => post('/members/claude'), 'Claude added')}>Add Claude to this workspace</button>
+        <span class="muted"> so tickets can be assigned to it.</span></p>`}
       ${reset && html`<div class="panel"><p class="small">Password reset link for <strong>${reset.name}</strong>:</p>
         <${LinkBox} link=${reset} note="Anyone with this link can set a new password for that account." /></div>`}
       <div class="form-actions">

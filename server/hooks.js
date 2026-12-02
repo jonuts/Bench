@@ -46,7 +46,7 @@ export async function deliverWebhooks(c, ev) {
     const t = await db.prepare(`SELECT number FROM tickets WHERE id = ?`).bind(ev.targetId).first();
     number = t?.number ?? null;
   }
-  const actor = c.user ? { id: c.user.id, name: c.user.name } : { id: null, name: 'GitHub' };
+  const actor = c.user ? { id: c.user.id, name: c.user.name, ...(c.via ? { via: c.via } : {}) } : { id: null, name: 'GitHub' };
   const url = targetUrl(c.url.origin, c.ws.id, ev.type, ev.targetId, number);
   const payload = {
     event: `${ev.type}.${ev.verb}`,
@@ -57,7 +57,7 @@ export async function deliverWebhooks(c, ev) {
     created_at: ev.at,
   };
   const label = ev.type === 'ticket' && number ? `#${number} ${ev.title || ''}` : `${ev.type} “${ev.title || ''}”`;
-  const text = `${actor.name} ${VERBS[ev.verb] || ev.verb} ${label}`.trim();
+  const text = `${actor.name}${actor.via ? ` (via ${actor.via})` : ''} ${VERBS[ev.verb] || ev.verb} ${label}`.trim();
   await Promise.all(hooks.map(async (h) => {
     let body;
     const headers = { 'content-type': 'application/json', 'user-agent': 'Bench-Webhook' };

@@ -5,7 +5,7 @@ import { html, useEffect, useRef, useState } from 'preact';
 import { api, del, get, patch, post } from '../api.js';
 import { SPEC_STATUSES, ago, isClosed, plural, specStatusLabel } from '../format.js';
 import {
-  activeMembers, go, me, pref, refreshSpecs, setPref, settings, switchWorkspace, useStore, workspace,
+  people, go, me, pref, refreshSpecs, setPref, settings, switchWorkspace, useStore, workspace,
 } from '../store.js';
 import {
   Avatar, Composer, Dial, Empty, ErrorNote, Icon, KindIcon, Loading, Markdown, Modal, Thread, Time, nameOf, toast,
@@ -37,7 +37,7 @@ function Progress({ done, total }) {
 
 function SignoffDots({ spec }) {
   return html`<span class="sig-dots">
-    ${activeMembers().map((m) => {
+    ${people().map((m) => {
       const s = spec.signoffs.find((x) => x.user_id === m.id);
       const cur = s && s.version === spec.version;
       return html`<span class=${'sig-dot' + (cur ? ' ok' : s ? ' stale' : '')}
@@ -111,7 +111,7 @@ function TitleBlock({ spec, signoffs, onChange }) {
       <span class="tb-sub">${nameOf(spec.updated_by)}, ${ago(spec.updated_at)}</span></div>
     <div class="tb-cell tb-sign"><span class="tb-label">Signed off</span>
       <div class="sigs">
-        ${activeMembers().map((m) => {
+        ${people().map((m) => {
           const s = signoffs.find((x) => x.user_id === m.id);
           const cur = s && s.version === spec.version;
           return html`<span class=${'sig' + (cur ? ' ok' : s ? ' stale' : '')} key=${m.id}>
