@@ -6,11 +6,16 @@ import {
   bumpThrottle, checkPassword, checkThrottle, clearThrottle, createSession, destroySession, hashPassword, verifyPassword,
 } from '../auth.js';
 import { createWorkspace, getMembers, logActivity, useMemberships, wsKey } from '../db.js';
+import { authMethods, checkCode, clearGoogleCookie, googleFinish, googleStart, safeNext, sendCode } from '../login.js';
 import {
   HttpError, all, bad, first, forbidden, id, json, notFound, now, randomToken, readJson, run, sha256hex, str,
 } from '../util.js';
 
 const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+const passwordsOn = (c) => authMethods(c.env, c.url).password;
+function noPasswords(c) {
+  if (!passwordsOn(c)) throw bad('Bench doesn’t use passwords any more. Sign in with an email code or Google.');
+}
 const USER_COLS = 'id, name, email, color, last_read_activity';
 
 function cleanSite(v) {
@@ -29,9 +34,53 @@ export async function sessionPayload(c) {
     // Kept for older parts of the front end.
     settings: { workspace_name: ws?.name || '', site_url: ws?.site_url || '' },
     capture_enabled: Boolean(c.env.CF_ACCOUNT_ID && c.env.CF_API_TOKEN),
+    auth: authMethods(c.env, c.url),
     via_token: Boolean(c.viaToken),
     files_enabled: Boolean(c.env.FILES),
   };
+}
+
+// The first account: owner of a new workspace.
+async function createOwner(c, { name, email, workspace_name, site_url }, passHash = '') {
+  const db = c.env.DB;
+  const n = await first(db, `SELECT COUNT(*) AS n FROM users`);
+  if (n.n > 0) throw forbidden('This Bench is already set up. Sign in instead.');
+  if (!name) throw bad('Enter your name');
+  const row = await first(db,
+    `INSERT INTO users (name, email, pass_hash, role, color, created_at) VALUES (?, ?, ?, 'owner', 0, ?) RETURNING id`,
+    name, email, passHash, now());
+  const wsId = await createWorkspace(db, row.id, str(workspace_name, 80) || 'Lug to Lug', cleanSite(site_url ?? 'https://microbrands.store'));
+  return { userId: row.id, wsId };
+}
+
+// Someone accepting an invite: an existing account joins, a new one is made.
+async function acceptInvite(c, inv, { email, name }, passHash = '') {
+  const db = c.env.DB;
+  let user = await first(db, `SELECT * FROM users WHERE email = ?`, email);
+  if (user) {
+    await run(db, `UPDATE users SET disabled = 0 WHERE id = ?`, user.id);
+  } else {
+    if (!name) throw bad('Enter your name');
+    const count = await first(db, `SELECT COUNT(*) AS n FROM users`);
+    user = await first(db,
+      `INSERT INTO users (name, email, pass_hash, role, color, created_at) VALUES (?, ?, ?, 'member', ?, ?) RETURNING *`,
+      name, email, passHash, count.n % 6, now());
+  }
+  const last = await first(db, `SELECT COALESCE(MAX(id), 0) AS m FROM activity WHERE workspace_id = ?`, inv.workspace_id);
+  await run(db,
+    `INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role, last_read_activity, created_at) VALUES (?, ?, 'member', ?, ?)`,
+    inv.workspace_id, user.id, last.m, now());
+  // Start with a clean slate: nothing old shows as unread.
+  await run(db, `INSERT OR IGNORE INTO ticket_reads (user_id, ticket_id, read_at) SELECT ?, id, ? FROM tickets WHERE workspace_id = ?`,
+    user.id, now(), inv.workspace_id);
+  await run(db, `UPDATE invites SET used_at = ? WHERE id = ?`, now(), inv.id);
+  return user.id;
+}
+
+async function liveInvite(db, token) {
+  const inv = await first(db, `SELECT * FROM invites WHERE token_hash = ?`, await sha256hex(String(token || '')));
+  if (!inv || inv.used_at || inv.expires_at < now()) throw notFound('This link has expired or was already used. Ask for a new one.');
+  return inv;
 }
 
 async function signedIn(c, userId, preferWs) {
@@ -45,7 +94,7 @@ export default function (route) {
   route('GET', '/api/session', async (c) => {
     if (!c.user) {
       const n = await first(c.env.DB, `SELECT COUNT(*) AS n FROM users`);
-      return json({ user: null, needs_setup: n.n === 0 });
+      return json({ user: null, needs_setup: n.n === 0, auth: authMethods(c.env, c.url) });
     }
     return json(await sessionPayload(c));
   }, { public: true });
@@ -57,21 +106,96 @@ export default function (route) {
     if (n.n > 0) throw forbidden('This workspace is already set up. Sign in instead.');
     const b = await readJson(c);
     const name = str(b.name, 80);
-    const email = str(b.email, 200).toLowerCase();
+    let email = str(b.email, 200).toLowerCase();
     if (!name) throw bad('Enter your name');
     if (!emailOk(email)) throw bad('Enter a valid email');
-    checkPassword(b.password);
-    const row = await first(db,
-      `INSERT INTO users (name, email, pass_hash, role, color, created_at) VALUES (?, ?, ?, 'owner', 0, ?) RETURNING id`,
-      name, email, await hashPassword(b.password), now());
-    const wsId = await createWorkspace(db, row.id, str(b.workspace_name, 80) || 'Lug to Lug',
-      cleanSite(b.site_url ?? 'https://microbrands.store'));
-    const res = await signedIn(c, row.id, wsId);
-    await logActivity(c, { verb: 'joined', type: 'member', targetId: row.id, title: name });
+    let passHash = '';
+    if (passwordsOn(c)) {
+      checkPassword(b.password);
+      passHash = await hashPassword(b.password);
+    } else {
+      email = await checkCode(c, email, b.code, 'setup');
+    }
+    const { userId, wsId } = await createOwner(c, { name, email, workspace_name: b.workspace_name, site_url: b.site_url }, passHash);
+    const res = await signedIn(c, userId, wsId);
+    await logActivity(c, { verb: 'joined', type: 'member', targetId: userId, title: name });
     return res;
   }, { public: true });
 
+  route('POST', '/api/setup/code', async (c) => {
+    const n = await first(c.env.DB, `SELECT COUNT(*) AS n FROM users`);
+    if (n.n > 0) throw forbidden('This Bench is already set up. Sign in instead.');
+    return json(await sendCode(c, (await readJson(c)).email, 'setup'));
+  }, { public: true });
+
+  // ---- Email codes ----
+  route('POST', '/api/login/code', async (c) => json(await sendCode(c, (await readJson(c)).email, 'login')), { public: true });
+
+  route('POST', '/api/login/verify', async (c) => {
+    const b = await readJson(c);
+    const email = await checkCode(c, b.email, b.code, 'login');
+    const u = await first(c.env.DB, `SELECT id FROM users WHERE email = ? AND disabled = 0`, email);
+    if (!u) throw bad('There’s no Bench account for that email. Ask for an invite link.');
+    return signedIn(c, u.id, c.request.headers.get('x-bench-workspace'));
+  }, { public: true });
+
+  // ---- Google ----
+  // /api/auth/google?intent=login|setup|invite&token=…&next=…
+  route('GET', '/api/auth/google', async (c) => {
+    const q = c.url.searchParams;
+    const intent = { kind: q.get('intent') || 'login', next: safeNext(q.get('next')) };
+    if (intent.kind === 'invite') intent.token = q.get('token');
+    if (intent.kind === 'setup') { intent.workspace_name = q.get('workspace_name'); intent.site_url = q.get('site_url'); }
+    return googleStart(c, intent);
+  }, { public: true });
+
+  route('GET', '/api/auth/google/callback', async (c) => {
+    const db = c.env.DB;
+    let intent = {};
+    const back = (path, error) => {
+      // Errors on the connector's Allow page go back there; others to the app.
+      const location = path.startsWith('/oauth/') ? path : `${path}?error=${encodeURIComponent(error)}`;
+      const headers = new Headers({ location, 'cache-control': 'no-store' });
+      headers.append('set-cookie', clearGoogleCookie(c));
+      return new Response(null, { status: 302, headers });
+    };
+    try {
+      const g = await googleFinish(c);
+      intent = g.intent;
+      let userId;
+      let wsId = null;
+      if (intent.kind === 'setup') {
+        ({ userId, wsId } = await createOwner(c, { name: g.name || g.email.split('@')[0], email: g.email, workspace_name: intent.workspace_name, site_url: intent.site_url }));
+      } else if (intent.kind === 'invite') {
+        const inv = await liveInvite(db, intent.token);
+        userId = await acceptInvite(c, inv, { email: g.email, name: g.name || g.email.split('@')[0] });
+        wsId = inv.workspace_id;
+        c.user = await first(db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, userId);
+        await useMemberships(c, wsId);
+        await logActivity(c, { verb: 'joined', type: 'member', targetId: userId, title: c.user.name });
+      } else {
+        const u = await first(db, `SELECT id FROM users WHERE email = ? AND disabled = 0`, g.email);
+        if (!u) throw bad(`There’s no Bench account for ${g.email}. Ask for an invite link, or sign in with the email you were invited with.`);
+        userId = u.id;
+      }
+      if (intent.kind === 'setup') {
+        c.user = await first(db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, userId);
+        await useMemberships(c, wsId);
+        await logActivity(c, { verb: 'joined', type: 'member', targetId: userId, title: c.user.name });
+      }
+      const headers = new Headers({ location: intent.next || '/#/me', 'cache-control': 'no-store' });
+      headers.append('set-cookie', await createSession(c, userId));
+      headers.append('set-cookie', clearGoogleCookie(c));
+      return new Response(null, { status: 302, headers });
+    } catch (e) {
+      if (!(e instanceof HttpError)) console.error(e);
+      const where = intent.kind === 'invite' ? `/#/invite/${intent.token}` : intent.kind === 'setup' ? '/#/setup' : '/#/login';
+      return back(where, e.message || 'Google sign-in failed');
+    }
+  }, { public: true });
+
   route('POST', '/api/login', async (c) => {
+    noPasswords(c);
     const db = c.env.DB;
     const key = 'login:' + (c.request.headers.get('cf-connecting-ip') || 'local');
     await checkThrottle(db, key);
@@ -109,6 +233,7 @@ export default function (route) {
       await run(db, `UPDATE users SET email = ? WHERE id = ?`, email, u.id);
     }
     if (b.new_password !== undefined) {
+      noPasswords(c);
       if (!(await verifyPassword(String(b.current_password ?? ''), u.pass_hash))) throw bad('Your current password is wrong');
       checkPassword(b.new_password);
       await run(db, `UPDATE users SET pass_hash = ? WHERE id = ?`, await hashPassword(b.new_password), u.id);
@@ -175,6 +300,7 @@ export default function (route) {
   // a reset link for someone whose workspaces are all ones you're in too.
   // Otherwise resetting their password would let you into their other spaces.
   route('POST', '/api/members/:id/reset', async (c) => {
+    noPasswords(c);
     const m = await memberOfWs(c, id(c.params.id));
     const outside = await first(c.env.DB,
       `SELECT COUNT(*) AS n FROM workspace_members WHERE user_id = ?
@@ -204,17 +330,23 @@ export default function (route) {
     return json(await sessionPayload(c));
   });
 
-  async function findInvite(c) {
-    const inv = await first(c.env.DB, `SELECT * FROM invites WHERE token_hash = ?`, await sha256hex(c.params.token));
-    if (!inv || inv.used_at || inv.expires_at < now()) throw notFound('This link has expired or was already used. Ask for a new one.');
-    return inv;
-  }
+  const findInvite = (c) => liveInvite(c.env.DB, c.params.token);
 
   route('GET', '/api/invite/:token', async (c) => {
     const inv = await findInvite(c);
     const ws = await first(c.env.DB, `SELECT name FROM workspaces WHERE id = ?`, inv.workspace_id);
     const u = inv.user_id ? await first(c.env.DB, `SELECT name, email FROM users WHERE id = ?`, inv.user_id) : null;
-    return json({ kind: inv.kind, workspace_name: ws?.name || 'Bench', name: u?.name, email: u?.email });
+    return json({ kind: inv.kind, workspace_name: ws?.name || 'Bench', name: u?.name, email: u?.email, auth: authMethods(c.env, c.url) });
+  }, { public: true });
+
+  route('POST', '/api/invite/:token/code', async (c) => {
+    const inv = await findInvite(c);
+    if (inv.kind !== 'invite') throw bad('This link isn’t an invite');
+    const b = await readJson(c);
+    // Anyone holding the link may prove their email, so codes always go out here.
+    const r = await sendCode(c, b.email, 'invite:' + inv.id);
+    const exists = await first(c.env.DB, `SELECT id FROM users WHERE email = ?`, String(b.email || '').trim().toLowerCase());
+    return json({ ...r, existing: Boolean(exists) });
   }, { public: true });
 
   route('POST', '/api/invite/:token', async (c) => {
@@ -223,39 +355,31 @@ export default function (route) {
     const b = await readJson(c);
     let userId = inv.user_id;
     if (inv.kind === 'invite') {
-      const email = str(b.email, 200).toLowerCase();
+      let email = str(b.email, 200).toLowerCase();
       if (!emailOk(email)) throw bad('Enter a valid email');
-      const existing = await first(db, `SELECT * FROM users WHERE email = ?`, email);
-      if (existing) {
-        // Already has an account (in another workspace): their password joins them up.
-        if (!(await verifyPassword(String(b.password ?? ''), existing.pass_hash))) {
-          throw bad('You already have an account with that email. Use your existing password to join.');
+      let passHash = '';
+      if (passwordsOn(c)) {
+        const existing = await first(db, `SELECT * FROM users WHERE email = ?`, email);
+        if (existing) {
+          // Already has an account (in another workspace): their password joins them up.
+          if (!(await verifyPassword(String(b.password ?? ''), existing.pass_hash))) {
+            throw bad('You already have an account with that email. Use your existing password to join.');
+          }
+        } else {
+          checkPassword(b.password);
+          passHash = await hashPassword(b.password);
         }
-        userId = existing.id;
-        await run(db, `UPDATE users SET disabled = 0 WHERE id = ?`, userId);
       } else {
-        const name = str(b.name, 80);
-        if (!name) throw bad('Enter your name');
-        checkPassword(b.password);
-        const count = await first(db, `SELECT COUNT(*) AS n FROM users`);
-        const row = await first(db,
-          `INSERT INTO users (name, email, pass_hash, role, color, created_at) VALUES (?, ?, ?, 'member', ?, ?) RETURNING id`,
-          name, email, await hashPassword(b.password), count.n % 6, now());
-        userId = row.id;
+        email = await checkCode(c, email, b.code, 'invite:' + inv.id);
       }
-      const last = await first(db, `SELECT COALESCE(MAX(id), 0) AS m FROM activity WHERE workspace_id = ?`, inv.workspace_id);
-      await run(db,
-        `INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role, last_read_activity, created_at) VALUES (?, ?, 'member', ?, ?)`,
-        inv.workspace_id, userId, last.m, now());
-      // Start with a clean slate: nothing old shows as unread.
-      await run(db, `INSERT OR IGNORE INTO ticket_reads (user_id, ticket_id, read_at) SELECT ?, id, ? FROM tickets WHERE workspace_id = ?`,
-        userId, now(), inv.workspace_id);
+      userId = await acceptInvite(c, inv, { email, name: str(b.name, 80) }, passHash);
     } else {
+      noPasswords(c);
       checkPassword(b.password);
       await run(db, `UPDATE users SET pass_hash = ? WHERE id = ?`, await hashPassword(b.password), userId);
       await run(db, `DELETE FROM sessions WHERE user_id = ?`, userId);
+      await run(db, `UPDATE invites SET used_at = ? WHERE id = ?`, now(), inv.id);
     }
-    await run(db, `UPDATE invites SET used_at = ? WHERE id = ?`, now(), inv.id);
     const res = await signedIn(c, userId, inv.workspace_id);
     if (inv.kind === 'invite') await logActivity(c, { verb: 'joined', type: 'member', targetId: userId, title: c.user.name });
     return res;

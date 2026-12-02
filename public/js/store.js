@@ -42,7 +42,7 @@ export async function loadSession() {
   if (s.user) {
     if (s.workspace) setPref('ws', s.workspace.id);
     setState({ session: s, needsSetup: false });
-  } else setState({ session: null, needsSetup: !!s.needs_setup });
+  } else setState({ session: null, needsSetup: !!s.needs_setup, auth: s.auth || { password: true } });
   return s;
 }
 

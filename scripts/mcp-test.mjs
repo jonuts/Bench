@@ -29,6 +29,7 @@ const params = { response_type: 'code', client_id: reg.client_id, redirect_uri: 
 let res = await fetch(asm.authorization_endpoint + '?' + new URLSearchParams(params), { redirect: 'manual' });
 let html = await res.text();
 ok(res.status === 200 && html.includes('Sign in to connect Claude'), 'login page shown');
+const usesCodes = html.includes('Email me a code');
 ok(res.headers.get('x-frame-options') === 'DENY', 'not frameable');
 let cookies = res.headers.getSetCookie().map((c) => c.split(';')[0]);
 const csrf = () => html.match(/name="csrf" value="([^"]+)"/)[1];
@@ -38,13 +39,24 @@ ok(evil.status === 200 && (await evil.text()).includes('return address'), 'unkno
 // missing csrf
 res = await fetch(asm.authorization_endpoint, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookies.join('; ') }, body: new URLSearchParams({ ...params, action: 'allow', csrf: 'nope' }) });
 ok((await res.text()).includes('expired'), 'bad csrf refused');
-// wrong password
-res = await fetch(asm.authorization_endpoint, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookies.join('; ') }, body: new URLSearchParams({ ...params, action: 'login', csrf: csrf(), email: 'jonah@example.com', password: 'wrong-pass' }) });
-html = await res.text();
-ok(html.includes('don’t match'), 'wrong password message');
-cookies = res.headers.getSetCookie().map((c) => c.split(';')[0]);
-// sign in
-res = await fetch(asm.authorization_endpoint, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookies.join('; ') }, body: new URLSearchParams({ ...params, action: 'login', csrf: csrf(), email: 'jonah@example.com', password: 'password123' }) });
+const form = (extra) => fetch(asm.authorization_endpoint, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: cookies.join('; ') }, body: new URLSearchParams({ ...params, csrf: csrf(), ...extra }) });
+if (usesCodes) {
+  res = await form({ action: 'send_code', email: 'jonah@example.com' });
+  html = await res.text();
+  cookies = res.headers.getSetCookie().map((c) => c.split(';')[0]);
+  const dev = html.match(/dev: (\d{6})/)?.[1];
+  res = await form({ action: 'verify_code', email: 'jonah@example.com', code: '000000' });
+  html = await res.text();
+  ok(html.includes('isn’t right'), 'wrong code message');
+  cookies = res.headers.getSetCookie().map((c) => c.split(';')[0]);
+  res = await form({ action: 'verify_code', email: 'jonah@example.com', code: dev });
+} else {
+  res = await form({ action: 'login', email: 'jonah@example.com', password: 'wrong-pass' });
+  html = await res.text();
+  ok(html.includes('don’t match'), 'wrong password message');
+  cookies = res.headers.getSetCookie().map((c) => c.split(';')[0]);
+  res = await form({ action: 'login', email: 'jonah@example.com', password: 'password123' });
+}
 html = await res.text();
 ok(html.includes('Connect Claude to Bench?') && html.includes('Jonah Test'), 'consent page after login');
 cookies = res.headers.getSetCookie().map((c) => c.split(';')[0]);
@@ -134,7 +146,12 @@ await fetch(asm.revocation_endpoint, { method: 'POST', headers: { 'content-type'
 const after = await ping(t2.access_token);
 ok(after.status === 401 && /resource_metadata/.test(after.headers.get('www-authenticate')), 'revoked → 401 with sign-in hint');
 // personal API token via x-api-key header (Claude Code / header setup)
-const login = await fetch(BASE + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-bench': '1' }, body: JSON.stringify({ email: 'jonah@example.com', password: 'password123' }) });
+const jpost = (path, body) => fetch(BASE + '/api' + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-bench': '1' }, body: JSON.stringify(body) });
+let login;
+if (usesCodes) {
+  const { dev_code } = await (await jpost('/login/code', { email: 'jonah@example.com' })).json();
+  login = await jpost('/login/verify', { email: 'jonah@example.com', code: dev_code });
+} else login = await jpost('/login', { email: 'jonah@example.com', password: 'password123' });
 const sc = login.headers.get('set-cookie').split(';')[0];
 const pt = await (await fetch(BASE + '/api/tokens', { method: 'POST', headers: { 'content-type': 'application/json', 'x-bench': '1', cookie: sc }, body: JSON.stringify({ name: 'Claude Code' }) })).json();
 const viaKey = await fetch(BASE + '/mcp', { method: 'POST', headers: { 'x-api-key': pt.token, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'my_work', arguments: {} } }) });

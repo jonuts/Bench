@@ -186,7 +186,15 @@ const V5 = [
     refresh_hash TEXT UNIQUE, created_at TEXT NOT NULL, last_used_at TEXT)`,
 ];
 
-const MIGRATIONS = [V1, V2, V3, V4, V5];
+// V6: email sign-in codes (instead of passwords).
+const V6 = [
+  `CREATE TABLE IF NOT EXISTS login_codes (
+    email TEXT NOT NULL, code_hash TEXT NOT NULL, purpose TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+    expires_at TEXT NOT NULL, created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS login_codes_email ON login_codes(email)`,
+];
+
+const MIGRATIONS = [V1, V2, V3, V4, V5, V6];
 
 let ready = false;
 

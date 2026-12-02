@@ -1042,3 +1042,11 @@ textarea { resize: vertical; line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* passwordless sign-in */
+.google-btn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 42px; background: var(--white); color: var(--ink); border-color: var(--rule); font-weight: 600; text-decoration: none; }
+.google-btn:hover { border-color: var(--ink); }
+.auth-or { display: flex; align-items: center; gap: 10px; margin: 16px 0 4px; color: var(--ink-soft); font-size: 13px; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
+.code-input { font: 600 22px var(--mono); letter-spacing: 6px; text-align: center; }
+.auth-card .error-note + .google-btn { margin-top: 10px; }
