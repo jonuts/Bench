@@ -58,6 +58,11 @@ export async function checkCode(c, email, code, purpose) {
     await run(db, `UPDATE login_codes SET attempts = attempts + 1 WHERE email = ? AND purpose = ?`, email, purpose);
     throw bad('That code isn’t right. Check the latest email.');
   }
+  // Claim the code in one statement: if two requests arrive together with the
+  // right code, only one of them gets the row back and the other is refused.
+  const claimed = await first(db, `DELETE FROM login_codes WHERE email = ? AND purpose = ? AND code_hash = ? RETURNING email`,
+    email, purpose, row.code_hash);
+  if (!claimed) throw bad('That code has expired. Ask for a new one.');
   await run(db, `DELETE FROM login_codes WHERE email = ?`, email);
   await clearThrottle(db, 'code-mail:' + email);
   return email;

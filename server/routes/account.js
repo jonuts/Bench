@@ -158,6 +158,8 @@ export default function (route) {
 
   route('POST', '/api/signup', async (c) => {
     const b = await readJson(c);
+    // Check what we can before the code is used up, so a typo doesn't cost a fresh code.
+    if (!str(b.workspace_name, 80)) throw bad('Name your workspace');
     const email = await checkCode(c, b.email, b.code, 'signup');
     const { userId, wsId } = await signUp(c, { name: str(b.name, 80), email, workspace_name: b.workspace_name, site_url: b.site_url });
     const res = await signedIn(c, userId, wsId);
