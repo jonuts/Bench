@@ -258,8 +258,10 @@ doesn’t count towards spec sign-offs. Owners can remove it in Settings → Peo
 Claude acts as the person who connected it, through the same API as the app, so its work
 shows under their name, marked “via Claude”, in the activity feed, and @mentions, assignments and webhooks
 behave as usual. It can read and search tickets, specs, milestones, activity, your inbox and
-My work, and create, update, comment on and link tickets. It can’t change settings,
-passwords or members, or delete anything. Disconnect it in Settings → Claude and other apps.
+My work; create, update, comment on and link tickets; write and edit specs (find/replace or
+whole text, each edit a new revision) and milestones. Sign-off stays with people: Claude can’t
+sign off a spec or mark it agreed, and editing an agreed spec sends it back to review. It can’t
+change settings, passwords or members, or delete anything. Disconnect it in Settings → Claude and other apps.
 
 It costs nothing to run: Bench never calls Claude; each person’s Claude plan covers their use.
 

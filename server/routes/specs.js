@@ -4,7 +4,7 @@
 // editing it afterwards sends it back to "Review".
 
 import { getMembers, logActivity, own } from '../db.js';
-import { HttpError, SPEC_STATUSES, all, bad, first, has, id, json, notFound, now, oneOf, readJson, run, str } from '../util.js';
+import { HttpError, SPEC_STATUSES, all, bad, first, forbidden, has, id, json, notFound, now, oneOf, readJson, run, str } from '../util.js';
 import { filesFor } from './files.js';
 
 async function getSpec(c, specId) {
@@ -15,6 +15,12 @@ async function getSpec(c, specId) {
 async function specHere(c, specId) {
   const s = await first(c.env.DB, `SELECT id FROM specs WHERE id = ? AND workspace_id = ?`, specId, c.ws.id);
   if (!s) throw notFound('That spec isn’t in this workspace');
+}
+
+// Sign-off is a person's call. Work done through a connected app (Claude)
+// can write and edit specs, but can't sign them off or mark them agreed.
+function noAppSignoff(c) {
+  if (c.via) throw forbidden(`Sign-off is for people: open the spec in Bench to sign it off (${c.via} can’t).`);
 }
 
 async function maybeAgree(c, spec) {
@@ -120,6 +126,7 @@ export default function (route) {
     }
     if (has(b, 'status')) {
       const status = oneOf(b.status, SPEC_STATUSES, 'status');
+      if (status === 'agreed') noAppSignoff(c);
       const current = (await getSpec(c, spec.id)).status;
       if (status !== current) {
         await run(db, `UPDATE specs SET status = ?, updated_at = ?, updated_by = ? WHERE id = ?`, status, now(), c.user.id, spec.id);
@@ -130,6 +137,7 @@ export default function (route) {
   });
 
   route('POST', '/api/specs/:id/signoff', async (c) => {
+    noAppSignoff(c);
     const db = c.env.DB;
     const spec = await getSpec(c, id(c.params.id));
     const b = await readJson(c);
@@ -144,6 +152,7 @@ export default function (route) {
   });
 
   route('DELETE', '/api/specs/:id/signoff', async (c) => {
+    noAppSignoff(c);
     const db = c.env.DB;
     const spec = await getSpec(c, id(c.params.id));
     await run(db, `DELETE FROM signoffs WHERE spec_id = ? AND user_id = ?`, spec.id, c.user.id);
