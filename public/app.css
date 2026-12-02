@@ -1050,3 +1050,6 @@ textarea { resize: vertical; line-height: 1.5; }
 .auth-or::before, .auth-or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
 .code-input { font: 600 22px var(--mono); letter-spacing: 6px; text-align: center; }
 .auth-card .error-note + .google-btn { margin-top: 10px; }
+.auth-legal { text-align: center; font-size: 12.5px; color: var(--ink-soft); margin-top: 14px; }
+.auth-legal a { color: var(--ink-soft); }
+.auth { display: flex; flex-direction: column; align-items: center; justify-content: center; }

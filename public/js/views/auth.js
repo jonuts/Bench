@@ -15,6 +15,7 @@ function AuthCard({ title, lead, children }) {
       ${lead && html`<p class="lead">${lead}</p>`}
       ${children}
     </div>
+    <p class="auth-legal"><a href="/policy">Privacy</a> · <a href="/tos">Terms</a></p>
   </div>`;
 }
 
