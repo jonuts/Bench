@@ -10,7 +10,7 @@ import { bumpThrottle, checkThrottle, rateLimit } from '../auth.js';
 import { logActivity } from '../db.js';
 import { notify } from '../notify.js';
 import { HttpError, all, bad, first, json, notFound, now, randomToken, readJson, run, str } from '../util.js';
-import { nextNumber, topPosition } from './tickets.js';
+import { topPosition } from './tickets.js';
 
 const MAX_SHOT = 8 * 1024 * 1024;
 export const WIDGET_DEFAULTS = { enabled: false, origins: [], label: 'Feedback', position: 'right', color: '#c2410c' };
@@ -97,8 +97,8 @@ export async function createFeedbackTicket(c, ws, f) {
     const row = await first(db,
       `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, tags, page_url, position, source, reporter,
          created_by, updated_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'feedback', 'new', 'normal', '', ?, ?, ?, ?, NULL, NULL, ?, ?) RETURNING id, number`,
-      ws.id, await nextNumber(c), title, body, pageUrl, await topPosition(c, 'new'), f.source, reporter, t, t);
+       VALUES (?, (SELECT COALESCE(MAX(number), 0) + 1 FROM tickets WHERE workspace_id = ?), ?, ?, 'feedback', 'new', 'normal', '', ?, ?, ?, ?, NULL, NULL, ?, ?) RETURNING id, number`,
+      ws.id, ws.id, title, body, pageUrl, await topPosition(c, 'new'), f.source, reporter, t, t);
 
     if (shot && c.env.FILES) {
       const file = await first(db,

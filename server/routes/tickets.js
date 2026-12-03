@@ -152,8 +152,8 @@ async function spawnNext(c, t) {
   const row = await first(db,
     `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, assignee_id, milestone_id, spec_id, tags, due_date, page_url,
        position, parent_id, repeat, created_by, updated_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, number`,
-    c.ws.id, await nextNumber(c), t.title, untick(t.body), t.kind, status, t.priority, t.assignee_id, milestone, t.spec_id,
+     VALUES (?, (SELECT COALESCE(MAX(number), 0) + 1 FROM tickets WHERE workspace_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, number`,
+    c.ws.id, c.ws.id, t.title, untick(t.body), t.kind, status, t.priority, t.assignee_id, milestone, t.spec_id,
     t.tags, due, t.page_url, await topPosition(c, status), t.parent_id, t.repeat, c.user?.id ?? null, c.user?.id ?? null, ts, ts);
   await run(db, `UPDATE tickets SET repeat = '' WHERE id = ?`, t.id);
   await run(db, `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at, via) VALUES ('ticket', ?, ?, '', ?, ?, ?)`,
