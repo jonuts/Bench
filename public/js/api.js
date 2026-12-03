@@ -1,5 +1,10 @@
 // Talking to the /api endpoints, plus image uploads with client-made thumbnails.
 
+import { bytes } from './format.js';
+
+// Keep in step with MAX_BYTES in server/routes/files.js.
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
 let onUnauthorized = null;
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 
@@ -35,6 +40,8 @@ export async function api(path, { method = 'GET', body, headers = {}, raw = fals
   const isJson = (res.headers.get('content-type') || '').includes('json');
   const data = isJson ? await res.json().catch(() => null) : null;
   if (!res.ok) {
+    // Cloudflare itself turns away a request that is far too big, with a page instead of our JSON.
+    if (res.status === 413 && !data) throw new ApiError(413, { error: `That is too large to send. Files can be up to ${MAX_FILE_BYTES / 1024 / 1024} MB each.` });
     if (res.status === 401 && onUnauthorized && !/^\/(session|login|setup|invite)/.test(path)) onUnauthorized();
     throw new ApiError(res.status, data);
   }
@@ -91,6 +98,8 @@ async function imageInfo(file) {
 }
 
 export async function uploadFile(file, { parent_type, parent_id, silent } = {}) {
+  // Say so before sending anything, rather than after a long upload fails.
+  if (file.size > MAX_FILE_BYTES) throw new ApiError(413, { error: `That file is ${bytes(file.size)}, over the ${MAX_FILE_BYTES / 1024 / 1024} MB limit for one file. Shrink it or split it up.` });
   file = nameFile(file);
   const fd = new FormData();
   fd.append('file', file, file.name);
