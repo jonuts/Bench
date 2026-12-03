@@ -71,7 +71,7 @@ and R2 (images), all on the free tier.
   opens a new feedback ticket with that page's URL filled in.
 - **Workspaces** for separate projects (sidebar menu → New workspace). Each has its own
   tickets, specs, demos, screens, milestones, views and members. Invites add someone
-  to one workspace only. Someone who already has an account joins another workspace
+  to one workspace only; type an email in Settings → People to send the link (needs the email setup below), or copy it. Someone who already has an account joins another workspace
   through an invite link, using their existing password.
 - JSON backup per workspace from Settings.
 

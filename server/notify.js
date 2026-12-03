@@ -114,6 +114,32 @@ export async function sendEmail(c, to, subject, line, excerpt, url) {
   } catch (e) { console.error('email failed', e); reportError(c.env, c.ctx, { source: 'server', message: 'Notification email failed: ' + (e?.message || e), where: 'email' }); }
 }
 
+// Invite link by email. Returns true when Resend accepted it, false when email
+// isn't set up or the send failed (the caller then shows the link instead).
+// RESEND_URL only exists so tests can point this at a stub.
+export const emailConfigured = (env) => Boolean(env.RESEND_API_KEY && env.EMAIL_FROM);
+
+export async function sendInviteEmail(c, to, { inviter, workspace, url, days }) {
+  if (!emailConfigured(c.env)) return false;
+  const line = `${inviter} invited you to ${workspace} on Bench.`;
+  const html = `<div style="font:15px/1.5 -apple-system,Segoe UI,Arial,sans-serif;color:#22262b;max-width:560px">
+    <p style="margin:0 0 12px">${esc(line)}</p>
+    <p><a href="${esc(url)}" style="display:inline-block;background:#c2410c;color:#fff;padding:8px 14px;border-radius:4px;text-decoration:none">Join ${esc(workspace)}</a></p>
+    <p style="color:#737980;font-size:12px">The link works once and expires in ${days} days. If you weren’t expecting this, ignore this email.</p></div>`;
+  try {
+    const res = await fetch(c.env.RESEND_URL || 'https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${c.env.RESEND_API_KEY}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from: c.env.EMAIL_FROM, to: [to], subject: `${inviter} invited you to ${workspace} on Bench`, html,
+        text: `${line}\n\nJoin here: ${url}\n\nThe link works once and expires in ${days} days.`,
+      }),
+    });
+    if (!res.ok) { console.error('invite email failed', res.status, await res.text()); return false; }
+    return true;
+  } catch (e) { console.error('invite email failed', e); return false; }
+}
+
 // ---------- web push (VAPID, empty payload) ----------
 
 export async function vapidKeys(db) {

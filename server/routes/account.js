@@ -3,10 +3,11 @@
 // only, so a partner invited to Lug to Lug never sees your personal ones.
 
 import {
-  bumpThrottle, checkPassword, checkThrottle, clearThrottle, createSession, destroySession, hashPassword, verifyPassword,
+  bumpThrottle, rateLimit, checkPassword, checkThrottle, clearThrottle, createSession, destroySession, hashPassword, verifyPassword,
 } from '../auth.js';
 import { isAdmin } from '../errors.js';
 import { AGENT_EMAIL, addAgent, createWorkspace, getMembers, logActivity, useMemberships, wsKey } from '../db.js';
+import { emailConfigured, sendInviteEmail } from '../notify.js';
 import { authMethods, checkCode, clearGoogleCookie, googleFinish, googleStart, safeNext, sendCode } from '../login.js';
 import {
   HttpError, all, bad, first, forbidden, id, json, notFound, now, randomToken, readJson, run, sha256hex, str,
@@ -321,7 +322,22 @@ export default function (route) {
     return { url: `${c.url.origin}/#/invite/${token}`, expires_at: expires };
   }
 
-  route('POST', '/api/invites', async (c) => json(await makeLink(c, 'invite', null, 7)));
+  // With an email, the link is sent to that address (when email is set up);
+  // either way the link comes back so it can be copied.
+  route('POST', '/api/invites', async (c) => {
+    const b = await readJson(c).catch(() => ({}));
+    const to = str(b.email, 200).toLowerCase();
+    if (!to) return json(await makeLink(c, 'invite', null, 7));
+    if (!emailOk(to)) throw bad('Enter a valid email');
+    if (to === AGENT_EMAIL) throw bad('That email can’t be used');
+    const there = await first(c.env.DB,
+      `SELECT u.id FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? AND u.email = ? AND u.disabled = 0`, c.ws.id, to);
+    if (there) throw bad('They’re already in this workspace');
+    if (emailConfigured(c.env)) await rateLimit(c.env.DB, 'invite-mail:' + c.user.id, 20, 3600, 'invite emails');
+    const link = await makeLink(c, 'invite', null, 7);
+    const emailed = await sendInviteEmail(c, to, { inviter: c.user.name, workspace: c.ws.name, url: link.url, days: 7 });
+    return json({ ...link, email: to, emailed, email_configured: emailConfigured(c.env) });
+  });
 
   route('GET', '/api/invites', async (c) => json({
     invites: await all(c.env.DB,
