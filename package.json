@@ -18,7 +18,8 @@
     "test:sanitize": "node scripts/sanitize-test.mjs",
     "test:ratelimit": "node scripts/ratelimit-test.mjs",
     "test:errors": "node scripts/errors-test.mjs",
-    "test:quota": "node scripts/quota-test.mjs"
+    "test:quota": "node scripts/quota-test.mjs",
+    "test:connect": "python3 scripts/e2e-connect.py"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

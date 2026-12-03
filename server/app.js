@@ -62,7 +62,10 @@ async function tokenUser(c) {
   return row;
 }
 
-export async function handle(request, env, ctx) {
+// `opts.via` is only ever passed by our own code (the MCP server), never from
+// a request, so everything done through the connector is labelled "via Claude"
+// even when the caller used a personal API token instead of the OAuth sign-in.
+export async function handle(request, env, ctx, opts = {}) {
   const url = new URL(request.url);
   const c = { request, env, ctx, url, params: {}, user: null };
   try {
@@ -85,6 +88,7 @@ export async function handle(request, env, ctx) {
     // API tokens aren't cookies, so they can't be forged cross-site.
     const viaToken = await tokenUser(c);
     c.viaToken = !!viaToken;
+    if (viaToken && opts.via && !c.via) c.via = opts.via;
     // Every cookie-authenticated write must carry this header. Browsers won't
     // let other sites add custom headers, so this blocks cross-site forgery.
     // Incoming webhooks check their own signature instead.

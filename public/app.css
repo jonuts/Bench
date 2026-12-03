@@ -1122,3 +1122,7 @@ button.nav-item { width: 100%; border: 0; background: none; font: inherit; font-
   .land-lead { font-size: 17px; }
   .land-cta .btn { flex: 1; justify-content: center; }
 }
+/* Connect Claude page */
+.connect-page .claude-url, .connect-page p { max-width: 62ch; }
+.connect-steps { max-width: 62ch; padding-left: 22px; margin: 16px 0; }
+.connect-steps li { margin: 6px 0; }

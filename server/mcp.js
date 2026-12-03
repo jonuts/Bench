@@ -241,7 +241,7 @@ function makeApi(request, env, ctx, token) {
       method,
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'user-agent': 'Bench-MCP' },
       body: body === undefined ? undefined : JSON.stringify(body),
-    }), env, ctx);
+    }), env, ctx, { via: 'Claude' });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new ToolError(data.error || `Bench said ${res.status}`);
     return data;
