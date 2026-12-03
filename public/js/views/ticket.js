@@ -2,7 +2,7 @@
 
 import { html, useEffect, useRef, useState } from 'preact';
 import { del, get, makeThumbFor, patch, post } from '../api.js';
-import { KINDS, PRIORITIES, STATUSES, dueInfo, isClosed, kindOf, shortDate } from '../format.js';
+import { KINDS, PRIORITIES, STATUSES, dueInfo, isClosed, kindOf, plural, shortDate } from '../format.js';
 import {
   getState, go, me, pref, refreshTemplates, refreshViews, setPref, setState, settings, switchWorkspace, ticketsUrl, useStore, workspace,
 } from '../store.js';
@@ -326,7 +326,7 @@ export function TicketPage({ id }) {
   const [uploading, setUploading] = useState(0);
 
   const removeFile = async (f, close) => {
-    if (!confirm('Delete this screen? Its markup goes with it.')) return;
+    if (!confirm('Delete this screen? Its markup goes with it, and it disappears from this ticket. This can’t be undone.')) return;
     await del(`/files/${f.id}`);
     close();
     reload();
@@ -389,7 +389,10 @@ export function TicketPage({ id }) {
   };
   keysRef.current = { ticket: t, update };
   const remove = async () => {
-    if (!confirm(`Delete #${t.number}? Its comments and screens are deleted too. This can’t be undone.`)) return;
+    const nComments = timeline.filter((x) => x.body).length;
+    const lost = [nComments && plural(nComments, 'comment'), files.length && plural(files.length, 'screen or file'), links.length && plural(links.length, 'link')].filter(Boolean);
+    const kept = subtasks.length ? ` Its ${plural(subtasks.length, 'subtask')} stay${subtasks.length === 1 ? 's' : ''}, as ${subtasks.length === 1 ? 'a top-level ticket' : 'top-level tickets'}.` : '';
+    if (!confirm(`Delete #${t.number} “${t.title}”? ${lost.length ? `Its ${lost.join(', ')} are deleted with it.` : 'It has no comments or files.'}${kept} This can’t be undone.`)) return;
     try {
       await del(`/tickets/${t.number}`);
       toast(`Deleted #${t.number}`);

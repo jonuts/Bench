@@ -125,7 +125,7 @@ function TicketRow({ t, selected, onSelect, cursor, selecting }) {
 }
 
 // The bar that appears when tickets are selected.
-function BulkBar({ numbers, onDone, onClear }) {
+function BulkBar({ numbers, tickets = [], onDone, onClear }) {
   const st = useStore();
   const [busy, setBusy] = useState(false);
   const others = (st.session.workspaces || []).filter((w) => w.id !== workspace()?.id);
@@ -170,7 +170,11 @@ function BulkBar({ numbers, onDone, onClear }) {
       }
     }}><option value="">Move to…</option>${others.map((w) => html`<option value=${w.id}>${w.name}</option>`)}</select>` : null}
     <button class="btn small ghost danger" disabled=${busy} onClick=${() => {
-      if (confirm(`Delete ${plural(numbers.length, 'ticket')}? Their comments and files go too. This can’t be undone.`)) apply({ delete: true }, (n) => `Deleted ${plural(n, 'ticket')}`);
+      const picked = tickets.filter((t) => numbers.includes(t.number));
+      const sum = (k) => picked.reduce((n, t) => n + (t[k] || 0), 0);
+      const lost = [sum('comment_count') && plural(sum('comment_count'), 'comment'), sum('file_count') && plural(sum('file_count'), 'screen or file')].filter(Boolean);
+      const subs = sum('sub_total');
+      if (confirm(`Delete ${plural(numbers.length, 'ticket')}${numbers.length === 1 ? ` (#${numbers[0]})` : ` (${numbers.slice(0, 8).map((n) => '#' + n).join(', ')}${numbers.length > 8 ? ', …' : ''})`}? ${lost.length ? `Their ${lost.join(' and ')} are deleted with them.` : 'They have no comments or files.'}${subs ? ' Subtasks that aren’t selected stay, as top-level tickets.' : ''} This can’t be undone.`)) apply({ delete: true }, (n) => `Deleted ${plural(n, 'ticket')}`);
     }}><${Icon} name="trash-2" size=${14} /> Delete</button>
     <span class="grow"></span>
     <button class="btn small ghost" onClick=${onClear}>Clear <kbd>Esc</kbd></button>
@@ -464,7 +468,7 @@ export function TicketsPage({ route }) {
                 : html`Add one above, or press C anywhere to open the full form. Feedback from your website, and tickets Claude makes, show up here too.${q.trim() ? html` Finished tickets are under <a href=${'#' + ticketsUrl('')}>every ticket</a>.` : ''}`}</p>
             <//>`}
         </div>`}
-    ${selected.length && mode === 'list' ? html`<${BulkBar} numbers=${selected} onClear=${() => { setSelected([]); setSelectMode(false); }}
+    ${selected.length && mode === 'list' ? html`<${BulkBar} numbers=${selected} tickets=${tickets} onClear=${() => { setSelected([]); setSelectMode(false); }}
       onDone=${() => { setSelected([]); setSelectMode(false); reload(); refreshMilestones(); }} />` : null}
   </div>`;
 }

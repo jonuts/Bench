@@ -330,7 +330,9 @@ export function SpecPage({ id, route }) {
     if (f) openMarkup(f);
   };
   const remove = async () => {
-    if (!confirm(`Delete the spec “${spec.title}”? Linked tickets and demos stay, just unlinked.`)) return;
+    const lost = [`all ${plural(versions.length, 'revision')}`, comments.length && plural(comments.length, 'comment'), signoffs.length && plural(signoffs.length, 'sign-off')].filter(Boolean);
+    const kept = [tickets.length && plural(tickets.length, 'linked ticket'), demos.length && plural(demos.length, 'demo'), files.length && plural(files.length, 'screen')].filter(Boolean);
+    if (!confirm(`Delete the spec “${spec.title}”? This deletes its text${lost.length > 1 ? ', ' + lost.slice(0, -1).join(', ') + ' and ' + lost[lost.length - 1] : ' and ' + lost[0]}. ${kept.length ? `Its ${kept.join(', ')} stay, just unlinked. ` : ''}This can’t be undone.`)) return;
     try { await del(`/specs/${spec.id}`); await refreshSpecs(); go('/specs'); } catch (e) { toast(e.message, 'error'); }
   };
   const newDemo = async () => {

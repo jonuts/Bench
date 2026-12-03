@@ -49,7 +49,7 @@ export function ScreensPage({ route }) {
   const [markupEl, openMarkup, markupOpen] = useMarkup({
     onSaved: replace,
     onDelete: async (f, close) => {
-      if (!confirm('Delete this screen?')) return;
+      if (!confirm('Delete this screen? Its markup goes with it, and it disappears from the ticket or spec it’s on. This can’t be undone.')) return;
       await del(`/files/${f.id}`);
       close();
       setFiles((fs) => fs.filter((x) => x.id !== f.id));
