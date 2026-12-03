@@ -1,5 +1,13 @@
 {
   "version": 1,
-  "include": ["/api/*", "/mcp", "/mcp/*", "/oauth/*", "/.well-known/oauth-*", "/.well-known/openid-configuration"],
+  "include": [
+    "/",
+    "/api/*",
+    "/mcp",
+    "/mcp/*",
+    "/oauth/*",
+    "/.well-known/oauth-*",
+    "/.well-known/openid-configuration"
+  ],
   "exclude": []
 }

@@ -5,12 +5,12 @@
 // cache is only used when the network isn't there. Bump VERSION when the list
 // of app files below changes.
 
-const VERSION = 'bench-v4';
+const VERSION = 'bench-v5';
 const SHELL = [
   '/', '/index.html', '/app.css', '/favicon.svg', '/manifest.webmanifest',
   '/vendor/preact.js', '/vendor/marked.js', '/vendor/purify.js',
   '/js/main.js', '/js/errors.js', '/js/suggest.js', '/js/api.js', '/js/store.js', '/js/ui.js', '/js/format.js', '/js/icons.js', '/js/markdown.js', '/js/markup.js',
-  '/js/views/activity.js', '/js/views/auth.js', '/js/views/calendar.js', '/js/views/demos.js', '/js/views/inbox.js',
+  '/js/views/activity.js', '/js/views/auth.js', '/js/views/calendar.js', '/js/views/demos.js', '/js/views/inbox.js', '/js/views/landing.js',
   '/js/views/milestones.js', '/js/views/mywork.js', '/js/views/palette.js', '/js/views/screens.js', '/js/views/settings.js',
   '/js/views/specs.js', '/js/views/ticket.js', '/js/views/tickets.js',
   '/icons/icon-192.png', '/icons/badge-96.png',

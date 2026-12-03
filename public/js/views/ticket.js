@@ -11,6 +11,7 @@ import {
   MilestoneOptions, REPEATS, SpecOptions, Thread, Time, nameOf, repeatLabel, toast, toggleTask, uploadAll, useAsync, useDropFiles,
   useMarkup, usePasteImages,
 } from '../ui.js';
+import { NotFound } from './landing.js';
 import { quickFields } from './tickets.js';
 
 function autosize(el) {
@@ -370,6 +371,7 @@ export function TicketPage({ id }) {
     return () => removeEventListener('keydown', onKey);
   }, [markupOpen]);
 
+  if (error?.status === 404) return html`<div class="page"><${NotFound} signedIn what="ticket" /></div>`;
   if (error) return html`<div class="page"><${ErrorNote} error=${error} retry=${reload} /><p><a href="#/tickets">Back to tickets</a></p></div>`;
   if (loading && !data) return html`<div class="page"><${Loading} /></div>`;
   const { ticket: t, timeline, files, subtasks = [], links = [], refs = [], parent } = data;
