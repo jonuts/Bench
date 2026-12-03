@@ -382,10 +382,12 @@ export function TicketsPage({ route }) {
   const title = view ? view.name : q.trim() ? 'Search' : 'All tickets';
   useEffect(() => { document.title = `${title} · Bench`; }, [title]);
 
-  const search = (value) => go(ticketsUrl(value.trim(), mode !== 'list' ? { mode } : {}));
+  // The mode always goes in the URL. Leaving "list" out made the page fall back to the
+  // saved mode, so List did nothing when the URL had no mode already (BEN-44).
+  const search = (value) => go(ticketsUrl(value.trim(), { mode }));
   const setMode = (m) => {
     setPref('mode', m);
-    go(ticketsUrl(q, m !== 'list' ? { mode: m } : {}));
+    go(ticketsUrl(q, { mode: m }));
   };
   const saveView = async () => {
     const name = prompt('Name this view', '');
