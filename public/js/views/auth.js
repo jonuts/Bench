@@ -6,6 +6,7 @@ import { html, useEffect, useRef, useState } from 'preact';
 import { get, post } from '../api.js';
 import { getState, go, setState, useRoute } from '../store.js';
 import { ErrorNote, Loading, Logo } from '../ui.js';
+import { CONTACT } from './landing.js';
 
 function AuthCard({ title, lead, children }) {
   return html`<div class="auth">
@@ -15,7 +16,7 @@ function AuthCard({ title, lead, children }) {
       ${lead && html`<p class="lead">${lead}</p>`}
       ${children}
     </div>
-    <p class="auth-legal"><a href="/policy">Privacy</a> · <a href="/tos">Terms</a></p>
+    <p class="auth-legal"><a href="/policy">Privacy</a> · <a href="/tos">Terms</a> · <a href=${'mailto:' + CONTACT}>${CONTACT}</a></p>
   </div>`;
 }
 
@@ -155,6 +156,7 @@ export function SignupPage({ route }) {
         if (!v.workspace_name.trim()) throw new Error('Name your workspace first (above)');
         done(await post('/signup', { ...v, email, code }));
       }} />`}
+    <p class="hint">By creating an account you agree to the <a href="/tos">Terms</a> and <a href="/policy">Privacy Policy</a>.</p>
     <p class="hint auth-switch">Already on Bench? <a href="#/login">Sign in</a></p>
   <//>`;
 }
@@ -206,6 +208,7 @@ export function InvitePage({ token }) {
   useEffect(() => {
     get(`/invite/${encodeURIComponent(token || '')}`).then(setInfo, setLoadError);
   }, [token]);
+  useEffect(() => { document.title = info ? `Join ${info.workspace_name || 'a workspace'} · Bench` : 'Join Bench'; }, [info]);
   const done = (s) => { setState({ session: s, needsSetup: false }); go('/me', { replace: true }); };
   if (loadError) {
     return html`<${AuthCard} title="This link doesn’t work">

@@ -11,6 +11,7 @@ import {
   Avatar, Composer, Dial, Empty, ErrorNote, Icon, KindIcon, Loading, Markdown, Modal, Thread, Time, nameOf, toast,
   uploadAll, useAsync, useMarkup,
 } from '../ui.js';
+import { NotFound } from './landing.js';
 
 export const SPEC_TEMPLATE = `## Problem
 What's missing or wrong today, and who notices it?
@@ -320,6 +321,7 @@ export function SpecPage({ id, route }) {
   useEffect(() => { if (route.query.get('edit') === '1') go(`/specs/${id}`, { replace: true }); }, []);
   const decorate = useSpecLines(data?.spec, data?.tickets);
 
+  if (error?.status === 404) return html`<div class="page"><${NotFound} signedIn what="spec" /></div>`;
   if (error) return html`<div class="page"><${ErrorNote} error=${error} retry=${reload} /><p><a href="#/specs">All specs</a></p></div>`;
   if (loading && !data) return html`<div class="page"><${Loading} /></div>`;
   const { spec, signoffs, versions, tickets, demos, comments, files } = data;

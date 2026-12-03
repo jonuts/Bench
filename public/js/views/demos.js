@@ -7,6 +7,7 @@ import { getState, go, refreshSpecs, settings, switchWorkspace, useStore, worksp
 import {
   Composer, Empty, ErrorNote, Icon, Loading, Modal, SpecOptions, Thread, Time, nameOf, toast, useAsync, useMarkup,
 } from '../ui.js';
+import { NotFound } from './landing.js';
 
 const DEVICES = [
   { id: 'phone', label: 'Phone', icon: 'smartphone', width: 390 },
@@ -255,6 +256,7 @@ export function DemoPage({ id }) {
     return () => removeEventListener('beforeunload', warn);
   }, [state]);
 
+  if (error?.status === 404) return html`<div class="page"><${NotFound} signedIn what="demo" /></div>`;
   if (error) return html`<div class="page"><${ErrorNote} error=${error} retry=${reload} /><p><a href="#/demos">All demos</a></p></div>`;
   if (loading && !data) return html`<div class="page"><${Loading} /></div>`;
   const d = data.demo;

@@ -12,6 +12,7 @@ import { InvitePage, LoginPage, SetupPage, SignupPage } from './views/auth.js';
 import { DemoPage, DemosPage } from './views/demos.js';
 import { FeedbackModal } from './views/feedback.js';
 import { InboxPage } from './views/inbox.js';
+import { Boundary, CONTACT, LandingPage, NotFound, SiteFooter } from './views/landing.js';
 import { MilestonesPage } from './views/milestones.js';
 import { MyWorkPage } from './views/mywork.js';
 import { CommandMenu, ShortcutSheet } from './views/palette.js';
@@ -140,9 +141,10 @@ function Page({ route }) {
     case 'inbox': return html`<${InboxPage} />`;
     case 'me': return html`<${MyWorkPage} />`;
     case 'settings': return html`<${SettingsPage} route=${route} />`;
-    default:
+    case undefined: case 'login': case 'signup': case 'welcome':
       go(ticketsUrl('status:open'), { replace: true });
       return null;
+    default: return html`<${NotFound} signedIn />`;
   }
 }
 
@@ -168,7 +170,7 @@ function Shell({ route }) {
     </header>
     <${Sidebar} route=${route} onNavigate=${() => setMenu(false)} />
     <div class="scrim" onClick=${() => setMenu(false)}></div>
-    <main class="main" id="main">${switching ? html`<div class="page"><${Loading} label="Switching workspace…" /></div>` : html`<${Page} route=${route} />`}</main>
+    <main class="main" id="main">${switching ? html`<div class="page"><${Loading} label="Switching workspace…" /></div>` : html`<${Boundary} key=${route.path} signedIn><${Page} route=${route} /><//>`}</main>
     ${st.newWorkspace && html`<${NewWorkspace} onClose=${() => setState({ newWorkspace: false })} />`}
     ${st.feedback && html`<${FeedbackModal} user=${st.session.user} onClose=${() => setState({ feedback: false })} />`}
     ${st.palette && html`<${CommandMenu} onClose=${() => setState({ palette: false })} />`}
@@ -231,17 +233,20 @@ function App() {
   if (!booted) return html`<div class="boot"><${Loading} /></div>`;
   if (bootError && !st.session) {
     return html`<div class="auth"><div class="auth-card"><h1>Bench can’t start</h1><p>${bootError.message}</p>
-      <button class="btn primary" onClick=${() => location.reload()}>Reload</button></div></div>`;
+      <button class="btn primary" onClick=${() => location.reload()}>Reload</button>
+      <p class="hint">Still stuck? <a href=${'mailto:' + CONTACT}>${CONTACT}</a></p></div></div>`;
   }
   if (route.parts[0] === 'invite') return html`<${InvitePage} token=${route.parts[1]} />`;
   if (!st.session) {
+    // Signed-out visitors at the bare address get the landing page; deep links still go to sign-in.
+    if (!st.needsSetup && (!location.hash || location.hash === '#' || location.hash === '#/' || route.parts[0] === 'welcome')) return html`<${LandingPage} />`;
     if (st.needsSetup) return html`<${SetupPage} />`;
     return route.parts[0] === 'signup' ? html`<${SignupPage} route=${route} />` : html`<${LoginPage} route=${route} />`;
   }
   return html`<${Shell} route=${route} />`;
 }
 
-render(html`<${App} /><${Toasts} />`, document.getElementById('root'));
+render(html`<${Boundary} full><${App} /><//><${Toasts} />`, document.getElementById('root'));
 
 // Installable app + offline reading + push notifications.
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') {
