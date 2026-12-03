@@ -18,8 +18,8 @@ const KIND = {
 
 function hrefFor(n) {
   if (n.target_type === 'ticket') return n.number ? `/t/${n.number}` : null;
-  if (n.target_type === 'spec') return `/specs/${n.target_id}`;
-  if (n.target_type === 'demo') return `/demos/${n.target_id}`;
+  if (n.target_type === 'spec') return n.target_number ? `/specs/${n.target_number}` : null;
+  if (n.target_type === 'demo') return n.target_number ? `/demos/${n.target_number}` : null;
   return null;
 }
 

@@ -79,6 +79,12 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     }
   }
   if (node.nodeName === 'IMG') node.setAttribute('loading', 'lazy');
+  // File and demo numbers belong to a workspace, so their addresses have to say which.
+  const ws = getState().session?.workspace?.id;
+  for (const attr of ['src', 'href']) {
+    const v = node.getAttribute(attr) || '';
+    if (ws && /^\/api\/(files|demos)\/\d+/.test(v) && !/[?&]ws=/.test(v)) node.setAttribute(attr, `${v}${v.includes('?') ? '&' : '?'}ws=${ws}`);
+  }
 });
 
 export function renderMarkdown(src) {

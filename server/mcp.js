@@ -19,6 +19,7 @@ const CORS = {
 };
 
 const INSTRUCTIONS = `Bench is a small project tracker. People work in workspaces; each workspace numbers its tickets #1, #2, …
+- Tickets, specs and milestones are numbered from 1 inside each workspace, so a number only means something with its workspace.
 - Ticket numbers only mean something inside a workspace. Tools take an optional "workspace" (name or id); without it they use the person's first workspace. Call list_workspaces when unsure.
 - Statuses: new (untriaged), todo, doing, review, done, wontdo. Kinds: feedback, bug, feature, task. Priorities: urgent, high, normal, low.
 - Starting work on a ticket: set status "doing" and assignee "me". Finishing: add_comment saying what changed (link commits or PRs), then set "review" or "done". In comments, call a pull request "PR 12" next to its link, never "#12": in Bench "#12" links to ticket 12.
@@ -77,8 +78,8 @@ const TOOLS = [
         tags: { type: 'string', description: 'Space-separated tags' },
         due_date: { type: 'string', description: 'YYYY-MM-DD' },
         parent: { type: 'integer', description: 'Make it a subtask of this ticket number' },
-        milestone: { type: 'string', description: 'Milestone title or id' },
-        spec: { type: 'string', description: 'Spec this ticket implements (id or title)' },
+        milestone: { type: 'string', description: 'Milestone title or number' },
+        spec: { type: 'string', description: 'Spec this ticket implements (number or title)' },
         spec_ref: { type: 'string', description: 'The line or paragraph of the spec this ticket is for, copied from the spec (needs "spec"). Bench shows the ticket next to that line.' },
         page_url: { type: 'string', description: 'Page on the website this is about' },
         workspace: ws,
@@ -103,8 +104,8 @@ const TOOLS = [
         remove_tags: { type: 'string', description: 'Space-separated tags to remove' },
         due_date: { type: 'string', description: 'YYYY-MM-DD, or "none"' },
         parent: { type: 'integer', description: 'Parent ticket number; 0 to make it top-level' },
-        milestone: { type: 'string', description: 'Milestone title or id, or "none"' },
-        spec: { type: 'string', description: 'Spec id or title, or "none"' },
+        milestone: { type: 'string', description: 'Milestone title or number, or "none"' },
+        spec: { type: 'string', description: 'Spec number or title, or "none"' },
         repeat: { type: 'string', enum: ['', 'daily', 'weekdays', 'weekdays-mf', 'weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] },
         workspace: ws,
       },
@@ -154,8 +155,8 @@ const TOOLS = [
   {
     name: 'get_spec',
     title: 'Get spec',
-    description: 'One spec in full, with who signed it off and its tickets. Pass an id or part of the title.',
-    inputSchema: { type: 'object', properties: { spec: { type: 'string', description: 'Spec id or title' }, workspace: ws }, required: ['spec'] },
+    description: 'One spec in full, with who signed it off and its tickets. Pass its number or part of the title.',
+    inputSchema: { type: 'object', properties: { spec: { type: 'string', description: 'Spec number or title' }, workspace: ws }, required: ['spec'] },
     annotations: RO,
   },
   {
@@ -172,7 +173,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        spec: { type: 'string', description: 'Spec id or title' },
+        spec: { type: 'string', description: 'Spec number or title' },
         title: { type: 'string' },
         body: { type: 'string', description: 'Replaces the whole spec (Markdown)' },
         edits: {
@@ -208,7 +209,7 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        milestone: { type: 'string', description: 'Milestone title or id' },
+        milestone: { type: 'string', description: 'Milestone title or number' },
         title: { type: 'string' }, goals: { type: 'string', description: 'Replaces the goals (Markdown)' },
         due_date: { type: 'string', description: 'YYYY-MM-DD, or "none"' },
         completed: { type: 'boolean' }, archived: { type: 'boolean' },
@@ -287,10 +288,10 @@ async function findMilestone(api, wsId, v) {
   const s = String(v ?? '').trim();
   if (!s || s.toLowerCase() === 'none') return null;
   const { milestones } = await api.call('GET', '/milestones', undefined, wsId);
-  const hit = milestones.find((m) => String(m.id) === s) || milestones.find((m) => m.title.toLowerCase() === s.toLowerCase())
+  const hit = milestones.find((m) => String(m.number) === s) || milestones.find((m) => m.title.toLowerCase() === s.toLowerCase())
     || milestones.find((m) => m.title.toLowerCase().includes(s.toLowerCase()));
   if (!hit) throw new ToolError(`No milestone “${v}”. Milestones: ${milestones.map((m) => m.title).join(', ') || 'none yet'}`);
-  return hit.id;
+  return hit;
 }
 
 async function findSpec(api, wsId, v) {
@@ -298,10 +299,10 @@ async function findSpec(api, wsId, v) {
   if (!sv || sv.toLowerCase() === 'none') return null;
   const { specs } = await api.call('GET', '/specs', undefined, wsId);
   const lv = sv.toLowerCase();
-  const hit = specs.find((x) => String(x.id) === sv) || specs.find((x) => x.title.toLowerCase() === lv)
+  const hit = specs.find((x) => String(x.number) === sv) || specs.find((x) => x.title.toLowerCase() === lv)
     || specs.find((x) => x.title.toLowerCase().includes(lv));
   if (!hit) throw new ToolError(`No spec matching “${v}”. Specs: ${specs.map((x) => x.title).join(', ') || 'none'}`);
-  return hit.id;
+  return hit;
 }
 
 function ticketLine(t, members, meId) {
@@ -322,6 +323,8 @@ function describeChanges(changes, members) {
   return changes.map((ch) => {
     if (ch.field === 'assignee_id') return `assignee → ${person(members, ch.to)}`;
     if (ch.field === 'body') return 'edited the description';
+    // These store internal ids, which mean nothing to a reader.
+    if (ch.field === 'milestone_id' || ch.field === 'spec_id') return `${ch.field.replace('_id', '')} ${ch.to ? 'changed' : 'removed'}`;
     if (ch.field === 'github') return `${ch.to === 'commit' ? 'commit ' + ch.ref : 'PR ' + ch.ref + ' ' + ch.state}: ${ch.title} (${ch.url})`;
     if (ch.field === 'link' || ch.field === 'unlink') {
       const w = { blocks: 'blocks', blocked_by: 'blocked by', relates: 'related to', duplicates: 'duplicate of', duplicated_by: 'duplicated by' }[ch.from] || ch.from;
@@ -374,14 +377,22 @@ const handlers = {
     if (t.due_date) more.push(`Due ${t.due_date}`);
     if (t.repeat) more.push(`Repeats ${t.repeat}`);
     if (t.tags) more.push(`Tags: ${t.tags}`);
-    if (t.milestone_id) more.push(`Milestone id ${t.milestone_id}`);
-    if (t.spec_id) more.push(`Spec id ${t.spec_id}`);
+    if (t.milestone_id) {
+      const { milestones } = await api.call('GET', '/milestones', undefined, wsId);
+      const ms = milestones.find((x) => x.id === t.milestone_id);
+      if (ms) more.push(`Milestone ${ms.number}: ${ms.title}`);
+    }
+    if (t.spec_id) {
+      const { specs } = await api.call('GET', '/specs', undefined, wsId);
+      const linked = specs.find((x) => x.id === t.spec_id);
+      if (linked) more.push(`Spec ${linked.number}: ${linked.title}`);
+    }
     if (t.page_url) more.push(`Page: ${t.page_url}`);
     if (d.parent) more.push(`Subtask of #${d.parent.number} ${d.parent.title} (${d.parent.status})`);
     if (more.length) lines.push(more.join(' · '));
     if (d.spec_source) {
       const src = d.spec_source;
-      lines.push('', `## From spec “${src.title}” (id ${src.id}, ${src.status})`, `> ${src.ref.replace(/\n/g, '\n> ')}`);
+      lines.push('', `## From spec “${src.title}” (spec ${src.number}, ${src.status})`, `> ${src.ref.replace(/\n/g, '\n> ')}`);
       if (src.changed) lines.push('Note: this line has since changed or been removed in the spec; check the spec before working from it.');
     }
     lines.push('', '## Description', t.body?.trim() || '(none)');
@@ -418,11 +429,12 @@ const handlers = {
     };
     if (a.assignee) body.assignee_id = findPerson(s.members, s.user.id, a.assignee);
     if (a.parent) body.parent_number = a.parent;
-    if (a.milestone) body.milestone_id = await findMilestone(api, wsId, a.milestone);
-    if (a.spec) body.spec_id = await findSpec(api, wsId, a.spec);
+    if (a.milestone) body.milestone_id = (await findMilestone(api, wsId, a.milestone))?.id ?? null;
+    let linked = null;
+    if (a.spec) { linked = await findSpec(api, wsId, a.spec); body.spec_id = linked?.id ?? null; }
     if (a.spec_ref) {
       if (!body.spec_id) throw new ToolError('spec_ref needs "spec" too.');
-      const { spec } = await api.call('GET', `/specs/${body.spec_id}`, undefined, wsId);
+      const { spec } = await api.call('GET', `/specs/${linked.number}`, undefined, wsId);
       if (!specHasLine(spec.body, a.spec_ref)) throw new ToolError(`That line isn’t in the spec “${spec.title}”. Copy it from get_spec.`);
       body.spec_ref = a.spec_ref;
     }
@@ -440,8 +452,8 @@ const handlers = {
     if (a.assignee !== undefined) f.assignee_id = findPerson(s.members, s.user.id, a.assignee);
     if (a.due_date !== undefined) f.due_date = !a.due_date || a.due_date === 'none' ? null : a.due_date;
     if (a.parent !== undefined) f.parent_number = a.parent || null;
-    if (a.milestone !== undefined) f.milestone_id = await findMilestone(api, wsId, a.milestone);
-    if (a.spec !== undefined) f.spec_id = await findSpec(api, wsId, a.spec);
+    if (a.milestone !== undefined) f.milestone_id = (await findMilestone(api, wsId, a.milestone))?.id ?? null;
+    if (a.spec !== undefined) f.spec_id = (await findSpec(api, wsId, a.spec))?.id ?? null;
     let result;
     if (a.add_tags || a.remove_tags) {
       await api.call('POST', '/tickets/bulk', { numbers: [a.number], set: {}, add_tags: a.add_tags || '', remove_tags: a.remove_tags || '' }, wsId);
@@ -505,15 +517,15 @@ const handlers = {
     const { specs } = await api.call('GET', '/specs', undefined, wsId);
     const list = specs.filter((x) => a.include_archived || !x.archived_at);
     if (!list.length) return `No specs in ${s.workspace.name}.`;
-    return `Specs in ${s.workspace.name}:\n` + list.map((x) => `- id ${x.id}: ${x.title} [${x.status}, revision ${x.version}]${x.archived_at ? ' (archived)' : ''} · updated ${day(x.updated_at)}`).join('\n');
+    return `Specs in ${s.workspace.name}:\n` + list.map((x) => `- spec ${x.number}: ${x.title} [${x.status}, revision ${x.version}]${x.archived_at ? ' (archived)' : ''} · updated ${day(x.updated_at)}`).join('\n');
   },
 
   async get_spec(api, a) {
     const wsId = await api.resolveWs(a.workspace);
     const s = await api.session(wsId);
-    const specId = await findSpec(api, wsId, a.spec);
-    if (!specId) throw new ToolError('Which spec? Pass its id or title.');
-    const d = await api.call('GET', `/specs/${specId}`, undefined, wsId);
+    const found = await findSpec(api, wsId, a.spec);
+    if (!found) throw new ToolError('Which spec? Pass its number or title.');
+    const d = await api.call('GET', `/specs/${found.number}`, undefined, wsId);
     const sp = d.spec;
     const lines = [`# ${sp.title}`, `Status: ${sp.status} · Revision ${sp.version} · Updated ${day(sp.updated_at)}`];
     const signed = d.signoffs.filter((x) => x.version === sp.version).map((x) => person(s.members, x.user_id, s.user.id));
@@ -530,14 +542,14 @@ const handlers = {
   async create_spec(api, a) {
     const wsId = await api.resolveWs(a.workspace);
     const { spec } = await api.call('POST', '/specs', { title: a.title, body: a.body || '' }, wsId);
-    return `Created spec id ${spec.id}: ${spec.title} [draft, revision 1]. People sign it off in Bench.\nLink: ${api.origin}/#/specs/${spec.id}?ws=${wsId}`;
+    return `Created spec ${spec.number}: ${spec.title} [draft, revision 1]. People sign it off in Bench.\nLink: ${api.origin}/#/specs/${spec.number}?ws=${wsId}`;
   },
 
   async update_spec(api, a) {
     const wsId = await api.resolveWs(a.workspace);
-    const specId = await findSpec(api, wsId, a.spec);
-    if (!specId) throw new ToolError('Which spec? Pass its id or title.');
-    const { spec } = await api.call('GET', `/specs/${specId}`, undefined, wsId);
+    const found = await findSpec(api, wsId, a.spec);
+    if (!found) throw new ToolError('Which spec? Pass its number or title.');
+    const { spec } = await api.call('GET', `/specs/${found.number}`, undefined, wsId);
     if (a.body !== undefined && a.edits?.length) throw new ToolError('Pass either "body" or "edits", not both.');
     const f = {};
     if (a.title !== undefined) f.title = a.title;
@@ -557,32 +569,32 @@ const handlers = {
     if (a.status !== undefined) f.status = a.status;
     if (a.archived !== undefined) f.archived = a.archived;
     if (!Object.keys(f).length) throw new ToolError('Nothing to change: pass title, body, edits, status or archived.');
-    const r = await api.call('PATCH', `/specs/${specId}`, f, wsId);
+    const r = await api.call('PATCH', `/specs/${found.number}`, f, wsId);
     const sp = r.spec;
     const notes = [];
     if (sp.version !== spec.version) notes.push(`now revision ${sp.version}`);
     if (spec.status === 'agreed' && sp.status === 'review') notes.push('it was agreed, so it’s back in review for sign-off');
     if (a.archived !== undefined) notes.push(a.archived ? 'archived' : 'unarchived');
-    return `Updated spec id ${sp.id}: ${sp.title} [${sp.status}]${notes.length ? ` (${notes.join('; ')})` : ''}.\nLink: ${api.origin}/#/specs/${sp.id}?ws=${wsId}`;
+    return `Updated spec ${sp.number}: ${sp.title} [${sp.status}]${notes.length ? ` (${notes.join('; ')})` : ''}.\nLink: ${api.origin}/#/specs/${sp.number}?ws=${wsId}`;
   },
 
   async create_milestone(api, a) {
     const wsId = await api.resolveWs(a.workspace);
     const { milestone: m } = await api.call('POST', '/milestones', { title: a.title, goals: a.goals || '', due_date: a.due_date || null }, wsId);
-    return `Created milestone id ${m.id}: ${m.title}${m.due_date ? ` · target ${m.due_date}` : ''}.`;
+    return `Created milestone ${m.number}: ${m.title}${m.due_date ? ` · target ${m.due_date}` : ''}.`;
   },
 
   async update_milestone(api, a) {
     const wsId = await api.resolveWs(a.workspace);
-    const mid = await findMilestone(api, wsId, a.milestone);
-    if (!mid) throw new ToolError('Which milestone? Pass its title or id.');
+    const found = await findMilestone(api, wsId, a.milestone);
+    if (!found) throw new ToolError('Which milestone? Pass its title or number.');
     const f = {};
     for (const k of ['title', 'goals', 'completed', 'archived']) if (a[k] !== undefined) f[k] = a[k];
     if (a.due_date !== undefined) f.due_date = !a.due_date || a.due_date === 'none' ? null : a.due_date;
     if (!Object.keys(f).length) throw new ToolError('Nothing to change.');
-    const { milestone: m } = await api.call('PATCH', `/milestones/${mid}`, f, wsId);
+    const { milestone: m } = await api.call('PATCH', `/milestones/${found.number}`, f, wsId);
     const st = [m.completed_at && 'completed', m.archived_at && 'archived'].filter(Boolean);
-    return `Updated milestone id ${m.id}: ${m.title}${m.due_date ? ` · target ${m.due_date}` : ''}${st.length ? ` · ${st.join(', ')}` : ''}.`;
+    return `Updated milestone ${m.number}: ${m.title}${m.due_date ? ` · target ${m.due_date}` : ''}${st.length ? ` · ${st.join(', ')}` : ''}.`;
   },
 
   async list_milestones(api, a) {
@@ -593,7 +605,7 @@ const handlers = {
     if (!list.length) return `No milestones in ${s.workspace.name}.`;
     return `Milestones in ${s.workspace.name}:\n` + list.map((x) => {
       const prog = x.total ? `${x.closed}/${x.total} tickets closed` : 'no tickets';
-      return `- id ${x.id}: ${x.title}${x.due_date ? ` · target ${x.due_date}` : ''} · ${prog}${x.completed_at ? ' · completed' : ''}${x.goals ? `\n  Goals: ${x.goals.replace(/\n+/g, ' ').slice(0, 300)}` : ''}`;
+      return `- milestone ${x.number}: ${x.title}${x.due_date ? ` · target ${x.due_date}` : ''} · ${prog}${x.completed_at ? ' · completed' : ''}${x.goals ? `\n  Goals: ${x.goals.replace(/\n+/g, ' ').slice(0, 300)}` : ''}`;
     }).join('\n');
   },
 

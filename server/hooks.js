@@ -29,8 +29,8 @@ const VERBS = {
 export function targetUrl(origin, wsId, type, targetId, number) {
   switch (type) {
     case 'ticket': return number ? `${origin}/#/t/${number}?ws=${wsId}` : `${origin}/#/tickets`;
-    case 'spec': return `${origin}/#/specs/${targetId}?ws=${wsId}`;
-    case 'demo': return `${origin}/#/demos/${targetId}?ws=${wsId}`;
+    case 'spec': return number ? `${origin}/#/specs/${number}?ws=${wsId}` : `${origin}/#/specs?ws=${wsId}`;
+    case 'demo': return number ? `${origin}/#/demos/${number}?ws=${wsId}` : `${origin}/#/demos?ws=${wsId}`;
     case 'milestone': return `${origin}/#/milestones?ws=${wsId}`;
     default: return `${origin}/#/activity?ws=${wsId}`;
   }
@@ -41,9 +41,10 @@ export async function deliverWebhooks(c, ev) {
   const hooks = await all(c.env.DB, `SELECT * FROM webhooks WHERE workspace_id = ?`, c.ws.id);
   if (!hooks.length) return;
   const db = c.env.DB;
-  let number = ev.data?.number ?? null;
-  if (ev.type === 'ticket' && !number && ev.targetId) {
-    const t = await db.prepare(`SELECT number FROM tickets WHERE id = ?`).bind(ev.targetId).first();
+  let number = ev.data?.number ?? ev.data?.target_number ?? null;
+  const table = { ticket: 'tickets', spec: 'specs', demo: 'demos', milestone: 'milestones', file: 'files' }[ev.type];
+  if (table && !number && ev.targetId) {
+    const t = await db.prepare(`SELECT number FROM ${table} WHERE id = ?`).bind(ev.targetId).first();
     number = t?.number ?? null;
   }
   const actor = c.user ? { id: c.user.id, name: c.user.name, ...(c.via ? { via: c.via } : {}) } : { id: null, name: 'GitHub' };

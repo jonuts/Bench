@@ -158,8 +158,8 @@ export function parseQuery(q, { me, users }) {
         const v = val.trim();
         if (/^(none|no|null)$/i.test(v)) add(tok.neg, `${col} IS NULL`);
         else if (/^(any|yes)$/i.test(v)) add(tok.neg, `${col} IS NOT NULL`);
-        else if (/^\d+$/.test(v)) add(tok.neg, `${col} = ?`, Number(v));
-        else add(tok.neg, `${col} IN (SELECT id FROM ${table} WHERE title LIKE ? ESCAPE '\\')`, `%${likeEscape(v)}%`);
+        else if (/^\d+$/.test(v)) add(tok.neg, `${col} IN (SELECT id FROM ${table} WHERE workspace_id = t.workspace_id AND number = ?)`, Number(v));
+        else add(tok.neg, `${col} IN (SELECT id FROM ${table} WHERE workspace_id = t.workspace_id AND title LIKE ? ESCAPE '\\')`, `%${likeEscape(v)}%`);
         break;
       }
       case 'due': {

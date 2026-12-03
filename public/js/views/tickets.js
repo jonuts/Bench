@@ -187,7 +187,7 @@ function Card({ t, onDragStart, onDragEnd, dragging }) {
     draggable="true" data-id=${t.number}
     onDragStart=${(e) => { e.dataTransfer.setData('text/x-bench-ticket', String(t.number)); e.dataTransfer.effectAllowed = 'move'; onDragStart(t.number); }}
     onDragEnd=${onDragEnd}>
-    ${t.cover_id ? html`<span class="card-cover"><img src=${`/api/files/${t.cover_id}/thumb`} alt="" loading="lazy" draggable="false" /></span>` : null}
+    ${t.cover_id ? html`<span class="card-cover"><img src=${`/api/files/${t.cover_number}/thumb?ws=${workspace()?.id}`} alt="" loading="lazy" draggable="false" /></span>` : null}
     <span class="card-title" dir="auto">${t.title}</span>
     <span class="card-meta">
       <span class="card-num">${t.unread ? html`<span class="unread-dot"></span>` : null}<${KindIcon} kind=${t.kind} size=${13} />${t.number}</span>
@@ -398,14 +398,14 @@ export function TicketsPage({ route }) {
   };
   const removeView = async () => {
     if (!confirm(`Remove the view “${view.name}” from the sidebar? Tickets aren’t affected.`)) return;
-    await del(`/views/${view.id}`);
+    await del(`/views/${view.number}`);
     await refreshViews();
     go(ticketsUrl('status:open'));
   };
   const renameView = async () => {
     const name = prompt('Rename view', view.name);
     if (!name || !name.trim()) return;
-    await patch(`/views/${view.id}`, { name: name.trim() });
+    await patch(`/views/${view.number}`, { name: name.trim() });
     refreshViews();
   };
 

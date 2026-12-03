@@ -1,13 +1,12 @@
 // Milestones, the activity feed, the unread "pulse", and the JSON backup.
 
 import { clientIp, hit } from '../auth.js';
-import { logActivity, own } from '../db.js';
+import { byNumber, logActivity } from '../db.js';
 import { isAdmin, recentErrors, reportError } from '../errors.js';
 import { HttpError, all, bad, dateOrNull, first, has, id, json, notFound, now, readJson, run, str } from '../util.js';
 
-async function getMilestone(c, mid) {
-  return own(c, await first(c.env.DB, `SELECT * FROM milestones WHERE id = ?`, mid), 'That milestone');
-}
+const getMilestone = (c, number) => byNumber(c, 'milestones', number, 'That milestone');
+const milestoneById = (c, mid) => first(c.env.DB, `SELECT * FROM milestones WHERE id = ?`, mid);
 
 export default function (route) {
   // ---------- error tracking (see server/errors.js) ----------
@@ -50,7 +49,7 @@ export default function (route) {
       `INSERT INTO milestones (workspace_id, title, goals, due_date, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       c.ws.id, title, String(b.goals ?? '').slice(0, 20000), dateOrNull(b.due_date), c.user.id, t, t);
     await logActivity(c, { verb: 'created', type: 'milestone', targetId: row.id, title });
-    return json({ milestone: await getMilestone(c, row.id) });
+    return json({ milestone: await milestoneById(c, row.id) });
   });
 
   route('PATCH', '/api/milestones/:id', async (c) => {
@@ -73,7 +72,7 @@ export default function (route) {
     if (has(b, 'completed') && Boolean(completed) !== Boolean(m.completed_at)) {
       await logActivity(c, { verb: completed ? 'completed' : 'reopened', type: 'milestone', targetId: m.id, title });
     }
-    return json({ milestone: await getMilestone(c, m.id) });
+    return json({ milestone: await milestoneById(c, m.id) });
   });
 
   route('DELETE', '/api/milestones/:id', async (c) => {
@@ -90,8 +89,10 @@ export default function (route) {
   route('GET', '/api/activity', async (c) => {
     const before = id(c.url.searchParams.get('before'));
     const items = await all(c.env.DB,
-      `SELECT a.*, t.number AS ticket_number FROM activity a
+      `SELECT a.*, t.number AS ticket_number, COALESCE(s.number, d.number) AS target_number FROM activity a
          LEFT JOIN tickets t ON a.target_type = 'ticket' AND t.id = a.target_id
+         LEFT JOIN specs s ON a.target_type = 'spec' AND s.id = a.target_id
+         LEFT JOIN demos d ON a.target_type = 'demo' AND d.id = a.target_id
         WHERE a.workspace_id = ? ${before ? 'AND a.id < ?' : ''} ORDER BY a.id DESC LIMIT 60`, c.ws.id, ...(before ? [before] : []));
     return json({ items, last_read: c.ws.last_read_activity });
   });

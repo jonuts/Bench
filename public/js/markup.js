@@ -3,7 +3,7 @@
 // at any size. Colours are chosen to stay distinct for colour-blind eyes.
 
 import { html, useEffect, useRef, useState } from 'preact';
-import { api, canvasToBlob, del, patch } from './api.js';
+import { api, canvasToBlob, del, patch, filePath, fileUrl } from './api.js';
 import { pref, setPref } from './store.js';
 import { Icon, toast } from './ui.js';
 
@@ -219,7 +219,7 @@ function loadImage(src) {
 
 // Flatten image + markup into a PNG (capped so phones can handle huge captures).
 export async function renderPng(file, shapes) {
-  const img = await loadImage(`/api/files/${file.id}/raw`);
+  const img = await loadImage(fileUrl(file, 'raw'));
   const w = img.naturalWidth;
   const h = img.naturalHeight;
   const k = Math.min(1, Math.sqrt(16e6 / (w * h)));
@@ -246,7 +246,7 @@ export async function downloadMarked(file) {
   const shapes = parseAnnotations(file.annotations);
   const a = document.createElement('a');
   if (!shapes.length) {
-    a.href = `/api/files/${file.id}/download`;
+    a.href = fileUrl(file, 'download');
   } else {
     const blob = await renderPng(file, shapes);
     a.href = URL.createObjectURL(blob);
@@ -458,12 +458,12 @@ export function MarkupEditor({ file: initial, onClose, onSaved, onDelete, aside 
     try {
       const body = { annotations: shapes };
       if (!initial.width && dims) Object.assign(body, { width: dims.w, height: dims.h });
-      let f = (await patch(`/files/${file.id}`, body)).file;
+      let f = (await patch(filePath(file), body)).file;
       if (shapes.length) {
         const blob = await renderPng(f, shapes);
-        if (blob) f = (await api(`/files/${file.id}/render`, { method: 'PUT', body: blob, headers: { 'content-type': 'image/png' } })).file;
+        if (blob) f = (await api(filePath(file, '/render'), { method: 'PUT', body: blob, headers: { 'content-type': 'image/png' } })).file;
       } else if (f.has_render) {
-        f = (await del(`/files/${file.id}/render`)).file;
+        f = (await del(filePath(file, '/render'))).file;
       }
       setFile(f);
       setDirty(false);
@@ -550,7 +550,7 @@ export function MarkupEditor({ file: initial, onClose, onSaved, onDelete, aside 
       <div class="markup-body">
         <div class=${'markup-stage' + (fit ? ' fit' : '')}>
           <div class=${`markup-canvas tool-${tool}`}>
-            <img src=${`/api/files/${file.id}/raw`} alt=${file.name} draggable=${false}
+            <img src=${fileUrl(file, 'raw')} alt=${file.name} draggable=${false}
               style=${!fit && dims ? { width: dims.w + 'px', maxWidth: 'none' } : null}
               onLoad=${(e) => { if (!dims) setDims({ w: e.target.naturalWidth, h: e.target.naturalHeight }); }} />
             ${dims && html`

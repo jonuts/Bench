@@ -78,7 +78,7 @@ ok(tk.kind === 'feedback' && tk.status === 'new' && tk.source === 'widget' && tk
 ok(tk.title === 'The price wraps on my phone' && tk.page_url === 'https://microbrands.store/brands/lorier', 'title from first line; page url');
 ok(/Safari 18 on iPhone · window 390×844 @3x · he-IL/.test(tk.body) && /TypeError: x is undefined/.test(tk.body), 'body has browser and errors');
 ok(t.data.files.length === 1 && t.data.files[0].content_type === 'image/png', 'screenshot attached');
-const raw = await A.call('GET', `/files/${t.data.files[0].id}/raw`);
+const raw = await A.call('GET', `/files/${t.data.files[0].number}/raw`);
 ok(raw.status === 200 || raw.status === 0, 'screenshot readable by member');
 const inbox = await A.get('/inbox');
 ok(inbox.data.items.some((n) => n.kind === 'feedback' && n.number === f.d.number), 'owner notified in inbox');

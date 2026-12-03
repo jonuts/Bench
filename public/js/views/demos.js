@@ -108,14 +108,15 @@ export function demoTemplate(kind) {
 function NewDemo({ onClose, specId }) {
   const [title, setTitle] = useState('');
   const [tpl, setTpl] = useState(() => templates()[0].id);
-  const [spec, setSpec] = useState(specId || '');
+  // The address names the spec by number; the form works with its id.
+  const [spec, setSpec] = useState(() => String(getState().specs.find((s) => String(s.number) === String(specId))?.id || ''));
   const [busy, setBusy] = useState(false);
   const create = async (e) => {
     e.preventDefault();
     setBusy(true);
     try {
       const r = await post('/demos', { title: title.trim() || 'Untitled demo', html: demoTemplate(tpl), spec_id: spec ? Number(spec) : null });
-      go(`/demos/${r.demo.id}`);
+      go(`/demos/${r.demo.number}`);
     } catch (err) { toast(err.message, 'error'); setBusy(false); }
   };
   return html`<${Modal} title="New demo" onClose=${onClose}>
@@ -154,7 +155,7 @@ export function DemosPage({ route }) {
     ${loading && !data ? html`<${Loading} />` : !shown.length && !archivedCount ? html`
       <${Empty} title="No demos yet" icon="app-window"><p>${settings().site_url ? 'Start from the site template to get the real header, fonts and styles.' : 'Start from a blank page, or add a website in Settings to get site templates.'}</p><//>`
       : html`<div class="list">
-          ${shown.map((d) => html`<a class="srow" href=${'#/demos/' + d.id} key=${d.id}>
+          ${shown.map((d) => html`<a class="srow" href=${'#/demos/' + d.number} key=${d.id}>
             <span class="demo-device"><${Icon} name=${(DEVICES.find((x) => x.id === d.device) || DEVICES[2]).icon} size=${16} /></span>
             <span class="srow-title" dir="auto">${d.title}</span>
             <span class="srow-meta">
@@ -266,7 +267,7 @@ export function DemoPage({ id }) {
     try { const r = await patch(`/demos/${id}`, fields); setData((x) => ({ ...x, demo: { ...r.demo } })); } catch (e) { toast(e.message, 'error'); }
   };
   const duplicate = async () => {
-    try { const r = await post(`/demos/${id}/duplicate`); go(`/demos/${r.demo.id}`); toast('Made a copy'); } catch (e) { toast(e.message, 'error'); }
+    try { const r = await post(`/demos/${id}/duplicate`); go(`/demos/${r.demo.number}`); toast('Made a copy'); } catch (e) { toast(e.message, 'error'); }
   };
   const remove = async () => {
     const n = data.comments?.length || 0;
@@ -301,7 +302,7 @@ export function DemoPage({ id }) {
         ${DEVICES.map((x) => html`<button class=${d.device === x.id ? 'on' : ''} aria-pressed=${d.device === x.id} title=${`${x.label}, ${x.width}px wide`}
           onClick=${() => update({ device: x.id })}><${Icon} name=${x.icon} size=${15} /><span class="hide-sm">${x.label}</span></button>`)}
       </div>
-      <a class="btn ghost small" href=${`/api/demos/${id}/view`} target="_blank" rel="noopener" title="Open full screen in a new tab"><${Icon} name="maximize-2" size=${14} /><span class="hide-sm">Full screen</span></a>
+      <a class="btn ghost small" href=${`/api/demos/${id}/view?ws=${d.workspace_id}`} target="_blank" rel="noopener" title="Open full screen in a new tab"><${Icon} name="maximize-2" size=${14} /><span class="hide-sm">Full screen</span></a>
     </header>
     ${conflict && html`<div class="notice warn" role="alert">
       <span><strong>${nameOf(conflict.updated_by)} changed this demo</strong> while you were editing.</span>
@@ -321,7 +322,7 @@ export function DemoPage({ id }) {
       <label class="inline-select"><${Icon} name="file-text" size=${14} /><span class="muted small">Spec</span>
         <select value=${d.spec_id || ''} onChange=${(e) => update({ spec_id: e.target.value ? Number(e.target.value) : null })}><${SpecOptions} current=${d.spec_id} /></select>
       </label>
-      ${spec && html`<a class="link-btn small" href=${'#/specs/' + spec.id}>Open spec</a>`}
+      ${spec && html`<a class="link-btn small" href=${'#/specs/' + spec.number}>Open spec</a>`}
       <span class="grow"></span>
       <button class="btn ghost small" onClick=${duplicate}><${Icon} name="copy" size=${14} /> Duplicate</button>
       <button class="btn ghost small" onClick=${async () => {

@@ -141,19 +141,19 @@ ok((await A.get('/tickets?q=due:2026-12')).tickets.every((t) => t.due_date.start
 
 // templates CRUD
 const nt = await A.post('/templates', { name: 'Weekly review', kind: 'task', body: '- [ ] inbox zero', tags: 'ops' });
-await A.patch('/templates/' + nt.template.id, { name: 'Weekly review 2' });
+await A.patch('/templates/' + nt.template.number, { name: 'Weekly review 2' });
 ok((await A.get('/templates')).templates.some((x) => x.name === 'Weekly review 2'), 'template edit');
-await A.del('/templates/' + nt.template.id);
+await A.del('/templates/' + nt.template.number);
 
 // archive
 const ms = await A.post('/milestones', { title: 'Old milestone' });
-await A.patch('/milestones/' + ms.milestone.id, { archived: true });
+await A.patch('/milestones/' + ms.milestone.number, { archived: true });
 ok((await A.get('/milestones')).milestones.find((m) => m.id === ms.milestone.id).archived_at, 'milestone archived');
 const sp = await A.post('/specs', { title: 'Spec', body: 'x' });
-await A.patch('/specs/' + sp.spec.id, { archived: true });
+await A.patch('/specs/' + sp.spec.number, { archived: true });
 ok((await A.get('/specs')).specs[0].archived_at, 'spec archived');
 const dm = await A.post('/demos', { title: 'Demo' });
-await A.patch('/demos/' + dm.demo.id, { archived: true });
+await A.patch('/demos/' + dm.demo.number, { archived: true });
 ok((await A.get('/demos')).demos[0].archived_at, 'demo archived');
 
 // API tokens

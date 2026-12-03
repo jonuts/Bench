@@ -10,13 +10,13 @@ import { Avatar, Changes, Empty, ErrorNote, Icon, Loading, Time, nameOf } from '
 function target(a) {
   const t = a.title || 'something';
   const num = a.ticket_number || (a.data ? JSON.parse(a.data).number : null);
-  if (a.verb === 'deleted' || (a.target_type === 'ticket' && !a.ticket_number)) {
+  if (a.verb === 'deleted' || (a.target_type === 'ticket' && !a.ticket_number) || (['spec', 'demo'].includes(a.target_type) && !a.target_number)) {
     return html`<span class="gone" dir="auto">${a.target_type === 'ticket' && num ? `#${num} ` : ''}${t}</span>`;
   }
   switch (a.target_type) {
     case 'ticket': return html`<a href=${'#/t/' + num}><span class="ref">#${num}</span> <span dir="auto">${t}</span></a>`;
-    case 'spec': return html`<a href=${'#/specs/' + a.target_id} dir="auto">${t}</a>`;
-    case 'demo': return html`<a href=${'#/demos/' + a.target_id} dir="auto">${t}</a>`;
+    case 'spec': return html`<a href=${'#/specs/' + a.target_number} dir="auto">${t}</a>`;
+    case 'demo': return html`<a href=${'#/demos/' + a.target_number} dir="auto">${t}</a>`;
     case 'milestone': return html`<a href="#/milestones" dir="auto">${t}</a>`;
     default: return html`<span dir="auto">${t}</span>`;
   }

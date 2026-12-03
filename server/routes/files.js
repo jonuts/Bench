@@ -3,7 +3,7 @@
 // ("render") is also stored so marked-up images look right inside specs.
 
 import { rateLimit } from '../auth.js';
-import { logActivity, own } from '../db.js';
+import { byNumber, logActivity, own } from '../db.js';
 import { recordChanges, touchTicket } from './tickets.js';
 import { HttpError, all, bad, first, id, json, notFound, now, oneOf, readJson, run, str } from '../util.js';
 
@@ -49,9 +49,8 @@ function needBucket(c) {
   return c.env.FILES;
 }
 
-async function getFile(c, fileId) {
-  return own(c, await first(c.env.DB, `SELECT * FROM files WHERE id = ?`, fileId), 'That file');
-}
+const getFile = (c, number) => byNumber(c, 'files', number, 'That file');
+const fileById = (c, fileId) => first(c.env.DB, `SELECT * FROM files WHERE id = ?`, fileId);
 
 // The ticket/spec/demo a file is attached to; must be in the current workspace.
 async function parentInfo(c, type, pid) {
@@ -108,7 +107,7 @@ export default function (route) {
     } else if (!parent && form.get('silent') !== '1') {
       await logActivity(c, { verb: 'uploaded', type: 'file', targetId: row.id, title: file.name, replaceWithinMin: 10 });
     }
-    return json({ file: await getFile(c, row.id) });
+    return json({ file: await fileById(c, row.id) });
   });
 
   route('GET', '/api/files', async (c) => {
@@ -121,7 +120,7 @@ export default function (route) {
     if (scope === 'specs') where.push(`f.parent_type IN ('spec', 'demo')`);
     if (before) where.push(`f.id < ${before}`);
     const files = await all(db,
-      `SELECT f.*, COALESCE(t.title, s.title, d.title) AS parent_title, t.status AS parent_status, t.number AS parent_number
+      `SELECT f.*, COALESCE(t.title, s.title, d.title) AS parent_title, t.status AS parent_status, COALESCE(t.number, s.number, d.number) AS parent_number
          FROM files f
          LEFT JOIN tickets t ON f.parent_type = 'ticket' AND t.id = f.parent_id
          LEFT JOIN specs s ON f.parent_type = 'spec' AND s.id = f.parent_id
@@ -181,7 +180,7 @@ export default function (route) {
       await recordChanges(c, attachedTo, [{ field: 'files', to: 1 }]);
     }
     if (b.annotations !== undefined && f.parent_type === 'ticket') await touchTicket(db, f.parent_id, c.user.id);
-    return json({ file: await getFile(c, f.id) });
+    return json({ file: await fileById(c, f.id) });
   });
 
   // Upload a thumbnail or a flattened render of the markup (raw image body).
@@ -196,7 +195,7 @@ export default function (route) {
     if (buf.byteLength > MAX_BYTES * 2) throw bad('Image too large');
     await bucket.put(`f/${f.id}/${variant}`, buf, { httpMetadata: { contentType: c.request.headers.get('content-type') || 'image/png' } });
     await run(db, `UPDATE files SET has_${variant} = 1, updated_at = ? WHERE id = ?`, now(), f.id);
-    return json({ file: await getFile(c, f.id) });
+    return json({ file: await fileById(c, f.id) });
   });
 
   route('DELETE', '/api/files/:id/render', async (c) => {
@@ -204,7 +203,7 @@ export default function (route) {
     const f = await getFile(c, id(c.params.id));
     if (c.env.FILES) await c.env.FILES.delete(`f/${f.id}/render`);
     await run(db, `UPDATE files SET has_render = 0, updated_at = ? WHERE id = ?`, now(), f.id);
-    return json({ file: await getFile(c, f.id) });
+    return json({ file: await fileById(c, f.id) });
   });
 
   // Serve file bytes. raw = original upload, thumb = small preview,
@@ -291,7 +290,7 @@ export default function (route) {
        VALUES (?, ?, 'image/png', ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       c.ws.id, name, buf.byteLength, w, h, url, c.user.id, t, t);
     await bucket.put(`f/${row.id}/orig`, buf, { httpMetadata: { contentType: 'image/png' } });
-    return json({ file: await getFile(c, row.id) });
+    return json({ file: await fileById(c, row.id) });
   });
 }
 

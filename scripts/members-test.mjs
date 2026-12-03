@@ -106,17 +106,17 @@ try {
   // A spec is agreed when every person has signed; Claude has no say.
   const spec = (await A.post('/specs', { title: 'Two people', body: 'x' }, wsA)).data.spec;
   const v = spec.version;
-  await A.post(`/specs/${spec.id}/signoff`, { version: v }, wsA);
-  ok((await A.get(`/specs/${spec.id}`, wsA)).data.spec.status !== 'agreed', 'one of two people signed: not agreed yet');
-  await B.post(`/specs/${spec.id}/signoff`, { version: v }, wsA);
-  ok((await A.get(`/specs/${spec.id}`, wsA)).data.spec.status === 'agreed', 'both people signed: agreed without waiting for Claude');
+  await A.post(`/specs/${spec.number}/signoff`, { version: v }, wsA);
+  ok((await A.get(`/specs/${spec.number}`, wsA)).data.spec.status !== 'agreed', 'one of two people signed: not agreed yet');
+  await B.post(`/specs/${spec.number}/signoff`, { version: v }, wsA);
+  ok((await A.get(`/specs/${spec.number}`, wsA)).data.spec.status === 'agreed', 'both people signed: agreed without waiting for Claude');
 
   // Removing the last person leaves no seat for Claude: a solo workspace is still one person.
   const solo = (await A.get('/session', wsB)).data.members;
   ok(solo.filter((m) => m.kind !== 'agent').length === 1 && solo.some((m) => m.kind === 'agent'), 'solo workspace: one person plus Claude');
   const solo1 = (await A.post('/specs', { title: 'Solo', body: 'y' }, wsB)).data.spec;
-  await A.post(`/specs/${solo1.id}/signoff`, { version: solo1.version }, wsB);
-  ok((await A.get(`/specs/${solo1.id}`, wsB)).data.spec.status === 'agreed', 'solo owner signing agrees the spec');
+  await A.post(`/specs/${solo1.number}/signoff`, { version: solo1.version }, wsB);
+  ok((await A.get(`/specs/${solo1.number}`, wsB)).data.spec.status === 'agreed', 'solo owner signing agrees the spec');
 
   // Removing Claude doesn't change person counts either.
   const rm = await A.del(`/members/${claude.id}`, wsA);

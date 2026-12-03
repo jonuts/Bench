@@ -16,7 +16,7 @@ function MilestoneForm({ initial = {}, onDone, onCancel, submitLabel }) {
     setBusy(true);
     try {
       const body = { title, due_date: due || null, goals };
-      if (initial.id) await patch(`/milestones/${initial.id}`, body);
+      if (initial.id) await patch(`/milestones/${initial.number}`, body);
       else await post('/milestones', body);
       await refreshMilestones();
       onDone();
@@ -45,14 +45,14 @@ export function MilestonesPage() {
   useEffect(() => { document.title = 'Milestones · Bench'; }, []);
 
   const toggle = async (m) => {
-    try { await patch(`/milestones/${m.id}`, { completed: !m.completed_at }); refreshMilestones(); } catch (e) { toast(e.message, 'error'); }
+    try { await patch(`/milestones/${m.number}`, { completed: !m.completed_at }); refreshMilestones(); } catch (e) { toast(e.message, 'error'); }
   };
   const remove = async (m) => {
     if (!confirm(`Delete “${m.title}”? Its goals and due date are deleted; its tickets stay, without a milestone. This can’t be undone.`)) return;
-    try { await del(`/milestones/${m.id}`); refreshMilestones(); } catch (e) { toast(e.message, 'error'); }
+    try { await del(`/milestones/${m.number}`); refreshMilestones(); } catch (e) { toast(e.message, 'error'); }
   };
   const archive = async (m) => {
-    try { await patch(`/milestones/${m.id}`, { archived: !m.archived_at }); refreshMilestones(); toast(m.archived_at ? 'Restored' : 'Archived. Find it at the bottom of this page.'); } catch (e) { toast(e.message, 'error'); }
+    try { await patch(`/milestones/${m.number}`, { archived: !m.archived_at }); refreshMilestones(); toast(m.archived_at ? 'Restored' : 'Archived. Find it at the bottom of this page.'); } catch (e) { toast(e.message, 'error'); }
   };
   const today = new Date().toISOString().slice(0, 10);
   const open = st.milestones.filter((m) => !m.completed_at && !m.archived_at);
@@ -68,18 +68,18 @@ export function MilestonesPage() {
     const late = m.due_date && m.due_date < today && !m.completed_at && m.closed < m.total;
     return html`<li class=${'milestone' + (m.completed_at ? ' complete' : '')} key=${m.id}>
       <div class="milestone-head">
-        <h2><a href=${'#' + ticketsUrl(`milestone:${m.id}`)} dir="auto">${m.title}</a></h2>
+        <h2><a href=${'#' + ticketsUrl(`milestone:${m.number}`)} dir="auto">${m.title}</a></h2>
         <span class=${'muted small' + (late ? ' late' : '')}>
           ${m.completed_at ? `Completed ${shortDate(m.completed_at)}` : m.due_date ? `${late ? 'Was due' : 'Target'} ${shortDate(m.due_date)}` : 'No target date'}</span>
       </div>
       <div class="milestone-progress">
         <span class="bar big"><span style=${{ width: pct + '%' }}></span></span>
         <span class="small"><strong>${m.closed}</strong> of ${m.total} closed</span>
-        <a class="link-btn small" href=${'#' + ticketsUrl(`milestone:${m.id} status:open`)}>${m.total - m.closed} open</a>
+        <a class="link-btn small" href=${'#' + ticketsUrl(`milestone:${m.number} status:open`)}>${m.total - m.closed} open</a>
       </div>
       <${Markdown} class="small" src=${m.goals} />
       <div class="row gap milestone-tools">
-        <a class="btn ghost small" href=${'#' + ticketsUrl(`milestone:${m.id}`, { mode: 'board' })}><${Icon} name="kanban" size=${14} /> Board</a>
+        <a class="btn ghost small" href=${'#' + ticketsUrl(`milestone:${m.number}`, { mode: 'board' })}><${Icon} name="kanban" size=${14} /> Board</a>
         <button class="btn ghost small" onClick=${() => setEditing(m.id)}><${Icon} name="pencil" size=${14} /> Edit</button>
         ${!m.archived_at && html`<button class="btn ghost small" onClick=${() => toggle(m)}><${Icon} name=${m.completed_at ? 'undo-2' : 'check'} size=${14} /> ${m.completed_at ? 'Reopen' : 'Mark complete'}</button>`}
         <button class="btn ghost small" onClick=${() => archive(m)}><${Icon} name=${m.archived_at ? 'archive-restore' : 'archive'} size=${14} /> ${m.archived_at ? 'Restore' : 'Archive'}</button>
