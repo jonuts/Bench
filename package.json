@@ -19,7 +19,8 @@
     "test:ratelimit": "node scripts/ratelimit-test.mjs",
     "test:errors": "node scripts/errors-test.mjs",
     "test:quota": "node scripts/quota-test.mjs",
-    "test:connect": "python3 scripts/e2e-connect.py"
+    "test:connect": "python3 scripts/e2e-connect.py",
+    "test:members": "node scripts/members-test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

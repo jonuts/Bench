@@ -111,7 +111,7 @@ export async function createFeedbackTicket(c, ws, f) {
     }
     await logActivity(c, { verb: 'created', type: 'ticket', targetId: row.id, title,
       data: { kind: 'feedback', number: row.number, via: 'feedback', reporter: name || email || 'A visitor', excerpt: message.slice(0, 160) } });
-    const members = await all(db, `SELECT user_id FROM workspace_members WHERE workspace_id = ?`, ws.id);
+    const members = await all(db, `SELECT m.user_id FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ? AND u.kind = 'person'`, ws.id);
     await notify(c, members.map((m) => ({ userId: m.user_id, kind: 'feedback' })),
       { targetType: 'ticket', targetId: row.id, title, number: row.number, excerpt: message.slice(0, 200) });
     return { id: row.id, number: row.number };

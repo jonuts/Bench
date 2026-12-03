@@ -455,6 +455,7 @@ export function SettingsPage({ route }) {
   const [acct, setAcct] = useState({ name: user.name, email: user.email });
   const [pw, setPw] = useState({ current_password: '', new_password: '' });
   const [invite, setInvite] = useState(null);
+  const [inviteEmail, setInviteEmail] = useState('');
   const [reset, setReset] = useState(null);
   const [pending, setPending] = useState([]);
 
@@ -512,10 +513,25 @@ export function SettingsPage({ route }) {
         <span class="muted"> so tickets can be assigned to it.</span></p>`}
       ${reset && html`<div class="panel"><p class="small">Password reset link for <strong>${reset.name}</strong>:</p>
         <${LinkBox} link=${reset} note="Anyone with this link can set a new password for that account." /></div>`}
-      <div class="form-actions">
-        <button class="btn primary" onClick=${async () => { const r = await run(() => post('/invites')); if (r) { setInvite(r); loadInvites(); } }}>
-          <${Icon} name="mail" size=${15} /> Make an invite link</button>
-      </div>
+      <form class="form invite-form" onSubmit=${async (e) => {
+        e.preventDefault();
+        const to = inviteEmail.trim();
+        const r = await run(() => post('/invites', to ? { email: to } : {}));
+        if (!r) return;
+        setInvite(r);
+        loadInvites();
+        if (!to) return;
+        setInviteEmail('');
+        toast(r.emailed ? `Invite sent to ${r.email}` : r.email_configured ? 'The email didn’t go out. Copy the link below and send it yourself.'
+          : 'Email isn’t set up on this server. Copy the link below and send it yourself.', r.emailed ? undefined : 'error');
+      }}>
+        <label class="field"><span class="field-label">Invite by email</span>
+          <input type="email" autocomplete="off" placeholder="name@example.com" value=${inviteEmail} onInput=${(e) => setInviteEmail(e.target.value)} /></label>
+        <div class="form-actions">
+          <button class="btn primary"><${Icon} name="mail" size=${15} /> ${inviteEmail.trim() ? 'Send invite' : 'Make an invite link'}</button>
+          <span class="hint">Leave the email empty to just make a link you can copy.</span>
+        </div>
+      </form>
       <${LinkBox} link=${invite} note="Whoever opens this link can create an account." />
       ${pending.length ? html`<details class="pending-invites"><summary>${pending.length} unused link${pending.length === 1 ? '' : 's'}</summary>
         <ul>${pending.map((i) => html`<li key=${i.id}><span class="small">${i.kind === 'reset' ? 'Password reset' : 'Invite'}, expires ${fullDate(i.expires_at)}</span>

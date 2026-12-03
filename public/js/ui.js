@@ -9,7 +9,7 @@ import {
 import { ICONS } from './icons.js';
 import { renderMarkdown } from './markdown.js';
 import { MarkupEditor, Overlay, pinsOf } from './markup.js';
-import { activeMembers, firstName, getState, me, member, people } from './store.js';
+import { firstName, getState, me, member, people } from './store.js';
 
 export function Icon({ name, size = 16, class: cls = '', title }) {
   return html`<svg class=${'icon ' + cls} width=${size} height=${size} viewBox="0 0 24 24" fill="none"
@@ -532,7 +532,7 @@ function ComposerBox({ parentType, parentId, status, onPosted, placeholder = 'Wr
 // What to type to mention someone: their first name, unless two people share it.
 export function mentionHandle(u) {
   const first = u.name.split(/\s+/)[0];
-  const clash = activeMembers().some((o) => o.id !== u.id && o.name.split(/\s+/)[0].toLowerCase() === first.toLowerCase());
+  const clash = people().some((o) => o.id !== u.id && o.name.split(/\s+/)[0].toLowerCase() === first.toLowerCase());
   return clash ? u.name.replace(/\s+/g, '') : first;
 }
 
