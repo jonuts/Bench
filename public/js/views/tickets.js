@@ -450,7 +450,7 @@ export function TicketsPage({ route }) {
         ${mode === 'board' && fetchQ !== q ? ' (the board shows every status)' : ''}
         ${mode === 'list' && tickets.length ? html` · <button class="link-btn" onClick=${() => { setSelectMode(!selectMode && !selected.length); setSelected([]); }}>${selectMode || selected.length ? 'Done selecting' : 'Select'}</button>
           ${selectMode || selected.length ? html` · <button class="link-btn" onClick=${() => setSelected(tickets.map((t) => t.number))}>All</button>` : null}` : null}</span>`}
-      ${!loading && mode !== 'calendar' && tickets.total > tickets.length ? html`<span class="small cap-note" role="status">Showing the first ${tickets.length} of ${tickets.total}.
+      ${!loading && mode !== 'calendar' && tickets.total > tickets.length ? html`<span class="small cap-note" role="status">Showing the first ${tickets.length} of ${tickets.total}.${' '}
         <button class="link-btn" onClick=${() => setShowAll(true)}>Show all ${tickets.total}</button>, or narrow the search.</span>` : null}
       ${mode === 'calendar' && html`<span class="muted small">Tickets with due dates. Drag to reschedule.</span>`}
       ${!view && q.trim() && html`<button class="link-btn small" onClick=${saveView}><${Icon} name="bookmark" size=${13} /> Save as a view</button>`}
