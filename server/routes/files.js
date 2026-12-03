@@ -20,6 +20,8 @@ async function checkQuota(c, extra) {
     throw new HttpError(413, `This workspace has used its ${gb} of file storage. Delete some files to make room.`);
   }
 }
+const fmtMb = (n) => `${+(n / 1024 ** 2).toFixed(1)} MB`;
+const tooBig = (size) => new HttpError(413, `That file is ${fmtMb(size)}, over the ${fmtMb(MAX_BYTES)} limit for one file. Shrink it or split it up.`);
 const PARENTS = { ticket: 'tickets', spec: 'specs', demo: 'demos' };
 const RISKY = /^(text\/html|application\/xhtml|image\/svg|text\/xml|application\/xml|application\/javascript|text\/javascript)/i;
 
@@ -72,10 +74,14 @@ export default function (route) {
     const bucket = needBucket(c);
     const db = c.env.DB;
     await rateLimit(db, 'upload:' + c.user.id, 40, 10 * 60, 'uploads');
+    // Turn away an oversized upload from its header, before reading the body into memory.
+    // (A thumbnail and the form fields ride along, so allow a little over the file limit.)
+    const sent = Number(c.request.headers.get('content-length'));
+    if (sent > MAX_BYTES + 2 * 1024 * 1024) throw tooBig(sent);
     const form = await c.request.formData();
     const file = form.get('file');
     if (!file || typeof file.arrayBuffer !== 'function') throw bad('No file was sent');
-    if (file.size > MAX_BYTES) throw bad('Files can be up to 25 MB');
+    if (file.size > MAX_BYTES) throw tooBig(file.size);
     await checkQuota(c, file.size);
     const type = form.get('parent_type') || null;
     const pid = id(form.get('parent_id'));

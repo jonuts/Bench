@@ -395,7 +395,7 @@ function CommentItem({ c, files, onChanged, onOpenFile }) {
     } catch (e) { toast(e.message, 'error'); }
   };
   const remove = async () => {
-    if (!confirm('Delete this comment?')) return;
+    if (!confirm('Delete this comment? Screens attached to it stay. This can’t be undone.')) return;
     try { await del(`/comments/${c.id}`); onChanged?.(); } catch (e) { toast(e.message, 'error'); }
   };
   return html`<article class="comment" id=${'c' + c.id}>

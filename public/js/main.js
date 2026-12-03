@@ -188,12 +188,12 @@ function App() {
 
   useEffect(() => {
     setUnauthorizedHandler(() => setState({ session: null }));
-    loadSession().then(() => setBooted(true), (e) => { setBootError(e); setBooted(true); });
+    loadSession().then(() => { setBooted(true); pollPulse(); }, (e) => { setBootError(e); setBooted(true); });
   }, []);
 
   useEffect(() => {
     const tick = () => { if (document.visibilityState === 'visible') pollPulse(); };
-    const timer = setInterval(tick, 45000);
+    const timer = setInterval(tick, 30000);
     addEventListener('focus', tick);
     document.addEventListener('visibilitychange', tick);
     return () => { clearInterval(timer); removeEventListener('focus', tick); document.removeEventListener('visibilitychange', tick); };

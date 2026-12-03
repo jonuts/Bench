@@ -314,6 +314,16 @@ export async function addAgent(db, wsId) {
   return id;
 }
 
+// "Something in this workspace changed." Every successful write bumps a marker
+// that /api/pulse reports, so open pages know to reload even when the change
+// wrote no activity entry (editing or deleting a comment, attaching a file) or
+// replaced a recent one. Called for every write, whoever made it (people, API
+// tokens, the Claude connector).
+export async function touchRev(c) {
+  if (!c.ws) return;
+  await run(c.env.DB, `INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)`, `rev:${c.ws.id}`, `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
+}
+
 // Short key used in GitHub commit messages ("LTL-12"). Derived from the name
 // until someone sets one in Settings.
 export function wsKey(ws) {

@@ -30,4 +30,9 @@ ok((await upload('a', 300)).s === 200, 'a smaller file that still fits goes thro
 ok((await upload('b', 600)).s === 200, 'another workspace has its own allowance');
 ok((await api('a', 'DELETE', '/files/' + first.j.file.id)).s < 300, 'delete a file');
 ok((await upload('a', 600)).s === 200, 'space freed by deleting can be used again');
+// Per-file limit: 25 MB, a clear 413 that names both sizes, whatever the quota.
+const big = await upload('b', 26 * 1024, 'big.bin');
+ok(big.s === 413, 'a 26 MB file is refused (413): ' + big.s);
+ok(/26 MB.*25 MB limit for one file/.test(big.j?.error || ''), 'message gives its size and the limit: ' + big.j?.error);
+
 console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);

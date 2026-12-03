@@ -48,7 +48,7 @@ export function MilestonesPage() {
     try { await patch(`/milestones/${m.id}`, { completed: !m.completed_at }); refreshMilestones(); } catch (e) { toast(e.message, 'error'); }
   };
   const remove = async (m) => {
-    if (!confirm(`Delete “${m.title}”? Its tickets stay, without a milestone.`)) return;
+    if (!confirm(`Delete “${m.title}”? Its goals and due date are deleted; its tickets stay, without a milestone. This can’t be undone.`)) return;
     try { await del(`/milestones/${m.id}`); refreshMilestones(); } catch (e) { toast(e.message, 'error'); }
   };
   const archive = async (m) => {

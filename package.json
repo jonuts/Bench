@@ -20,7 +20,9 @@
     "test:errors": "node scripts/errors-test.mjs",
     "test:quota": "node scripts/quota-test.mjs",
     "test:connect": "python3 scripts/e2e-connect.py",
-    "test:members": "node scripts/members-test.mjs"
+    "test:members": "node scripts/members-test.mjs",
+    "test:perf": "node scripts/perf-test.mjs",
+    "test:refresh": "node scripts/refresh-test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

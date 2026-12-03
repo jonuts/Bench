@@ -3,6 +3,7 @@
 
 import { html, useEffect, useRef, useState } from 'preact';
 import { del, get, patch, post } from '../api.js';
+import { plural } from '../format.js';
 import { getState, go, refreshSpecs, settings, switchWorkspace, useStore, workspace } from '../store.js';
 import {
   Composer, Empty, ErrorNote, Icon, Loading, Modal, SpecOptions, Thread, Time, nameOf, toast, useAsync, useMarkup,
@@ -268,7 +269,8 @@ export function DemoPage({ id }) {
     try { const r = await post(`/demos/${id}/duplicate`); go(`/demos/${r.demo.id}`); toast('Made a copy'); } catch (e) { toast(e.message, 'error'); }
   };
   const remove = async () => {
-    if (!confirm(`Delete the demo “${d.title}”?`)) return;
+    const n = data.comments?.length || 0;
+    if (!confirm(`Delete the demo “${d.title}”? This deletes its HTML${n ? ` and ${plural(n, 'comment')}` : ''}. This can’t be undone.`)) return;
     try { await del(`/demos/${id}`); go('/demos'); } catch (e) { toast(e.message, 'error'); }
   };
   const onKey = (e) => {

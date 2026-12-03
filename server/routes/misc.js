@@ -117,7 +117,8 @@ export default function (route) {
       `SELECT COUNT(*) AS n, COALESCE(MAX(n.id), 0) AS latest FROM notifications n
          JOIN workspace_members m ON m.workspace_id = n.workspace_id AND m.user_id = n.user_id
         WHERE n.user_id = ? AND n.read_at IS NULL`, c.user.id);
-    return json({ unread: here.unread, latest: here.latest, workspace_id: c.ws.id, workspaces: rows, inbox: inbox.n, inbox_latest: inbox.latest });
+    const rev = await first(c.env.DB, `SELECT value FROM meta WHERE key = ?`, `rev:${c.ws.id}`);
+    return json({ unread: here.unread, latest: here.latest, rev: rev ? rev.value : '', workspace_id: c.ws.id, workspaces: rows, inbox: inbox.n, inbox_latest: inbox.latest });
   });
 
   route('GET', '/api/export', async (c) => {
