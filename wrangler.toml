@@ -5,6 +5,13 @@ name = "bench"
 pages_build_output_dir = "./public"
 compatibility_date = "2025-09-01"
 
+# With pages_build_output_dir set, this file is the source of truth: variables typed into
+# Pages -> Settings -> Variables are not used (the dashboard marks them as managed by the
+# file). Plain, non-secret settings go here; secrets still go in with `wrangler pages secret put`.
+[vars]
+# Workspace id that receives the in-app "Send feedback" tickets. Leave "" to hide the button.
+FEEDBACK_WORKSPACE_ID = "4"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "bench-db"
