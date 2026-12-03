@@ -185,6 +185,16 @@ addresses in Settings), each visitor is rate-limited, and “New key” retires 
 **Try it** opens a test page so you can see it working before touching your site. The
 screenshot library (modern-screenshot, MIT) only loads when someone clicks the button.
 
+## Feedback about Bench itself
+
+Set `FEEDBACK_WORKSPACE_ID` to the id of your own workspace (Pages → Settings → Variables
+and Secrets; the id is the number in `?ws=` links) and everyone signed in gets a **Send
+feedback** button at the bottom of the sidebar. A short form (message, optional screenshot)
+creates a Feedback ticket in that workspace, marked "From Jane <jane@x> via in-app feedback",
+with the page they were on and their browser. Senders don't need to be members of that
+workspace and don't become members. Each person can send 10 an hour. Leave the variable
+unset and the button is hidden.
+
 ## Sign-up
 
 Anyone can create their own workspace at **Create a workspace** on the sign-in screen

@@ -10,6 +10,7 @@ import { Avatar, ErrorNote, Icon, Loading, Logo, Modal, Toasts } from './ui.js';
 import { ActivityPage } from './views/activity.js';
 import { InvitePage, LoginPage, SetupPage, SignupPage } from './views/auth.js';
 import { DemoPage, DemosPage } from './views/demos.js';
+import { FeedbackModal } from './views/feedback.js';
 import { InboxPage } from './views/inbox.js';
 import { MilestonesPage } from './views/milestones.js';
 import { MyWorkPage } from './views/mywork.js';
@@ -116,6 +117,8 @@ function Sidebar({ route, onNavigate }) {
       <${NavLink} href="#/activity" icon="activity" label="Activity" active=${section === 'activity'} badge=${st.pulse.unread} />
     </nav>
     <div class="side-foot">
+      ${st.session.feedback_enabled && html`<button class="nav-item" onClick=${() => setState({ feedback: true })}>
+        <${Icon} name="circle-help" size=${16} /><span class="nav-label">Send feedback</span></button>`}
       <a class=${'nav-item' + (section === 'settings' ? ' on' : '')} href="#/settings">
         <${Avatar} id=${user.id} size=${22} /><span class="nav-label">${user.name}</span><${Icon} name="settings" size=${15} />
       </a>
@@ -167,6 +170,7 @@ function Shell({ route }) {
     <div class="scrim" onClick=${() => setMenu(false)}></div>
     <main class="main" id="main">${switching ? html`<div class="page"><${Loading} label="Switching workspace…" /></div>` : html`<${Page} route=${route} />`}</main>
     ${st.newWorkspace && html`<${NewWorkspace} onClose=${() => setState({ newWorkspace: false })} />`}
+    ${st.feedback && html`<${FeedbackModal} user=${st.session.user} onClose=${() => setState({ feedback: false })} />`}
     ${st.palette && html`<${CommandMenu} onClose=${() => setState({ palette: false })} />`}
     ${st.shortcuts && html`<${ShortcutSheet} onClose=${() => setState({ shortcuts: false })} />`}
   </div>`;

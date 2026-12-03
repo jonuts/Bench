@@ -6,7 +6,7 @@
 // Public endpoints, so: the site must be on the workspace's allowed list,
 // each IP is rate-limited, and nothing here can read workspace data.
 
-import { bumpThrottle, checkThrottle } from '../auth.js';
+import { bumpThrottle, checkThrottle, rateLimit } from '../auth.js';
 import { logActivity } from '../db.js';
 import { notify } from '../notify.js';
 import { HttpError, all, bad, first, json, notFound, now, randomToken, readJson, run, str } from '../util.js';
@@ -70,6 +70,56 @@ function browserOf(ua = '') {
 
 const mdEscape = (s) => String(s ?? '').replace(/([\\`*_[\]<>])/g, '\\$1');
 
+// Makes the feedback ticket in workspace `ws` and tells its members. Shared by
+// the website button and the in-app "Send feedback" (server/routes/feedback.js).
+// The sender is never a member: the ticket has no creator, just a reporter line.
+export async function createFeedbackTicket(c, ws, f) {
+  const db = c.env.DB;
+  const { message, name, email, pageUrl, pageTitle, shot, thumb, meta = {} } = f;
+  const reporter = [name, email && `<${email}>`].filter(Boolean).join(' ');
+  const lines = [message, '', '---'];
+  if (pageUrl) lines.push(`**Page:** [${mdEscape(pageTitle || pageUrl)}](${pageUrl.replace(/\)/g, '%29')})`);
+  lines.push(`**From:** ${reporter ? mdEscape(reporter) : 'someone who didn’t leave a name'} (via ${f.via})`);
+  const screen = meta.viewport ? `${meta.viewport}${meta.dpr && meta.dpr !== 1 ? ` @${meta.dpr}x` : ''}` : '';
+  lines.push(`**Browser:** ${browserOf(f.ua)}${screen ? ` · window ${screen}` : ''}${meta.lang ? ` · ${mdEscape(meta.lang)}` : ''}`);
+  const errors = Array.isArray(meta.errors) ? meta.errors.slice(-10).map((x) => String(x).slice(0, 400)) : [];
+  if (errors.length) lines.push('', '**Errors on the page:**', '```', ...errors, '```');
+  const body = lines.join('\n');
+  const firstLine = message.split('\n')[0];
+  const title = (firstLine.length > 90 ? firstLine.slice(0, 87).trimEnd() + '…' : firstLine) || 'Feedback';
+
+  const saved = { ws: c.ws, user: c.user, actorName: c.actorName };
+  c.ws = { id: ws.id, name: ws.name, site_url: ws.site_url };
+  c.user = null;
+  c.actorName = name || 'a visitor';
+  try {
+    const t = now();
+    const row = await first(db,
+      `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, tags, page_url, position, source, reporter,
+         created_by, updated_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'feedback', 'new', 'normal', '', ?, ?, ?, ?, NULL, NULL, ?, ?) RETURNING id, number`,
+      ws.id, await nextNumber(c), title, body, pageUrl, await topPosition(c, 'new'), f.source, reporter, t, t);
+
+    if (shot && c.env.FILES) {
+      const file = await first(db,
+        `INSERT INTO files (workspace_id, name, content_type, size, width, height, has_thumb, parent_type, parent_id, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'ticket', ?, NULL, ?, ?) RETURNING id`,
+        ws.id, 'screenshot.' + (shot.type === 'image/png' ? 'png' : 'jpg'), shot.type, shot.size,
+        Number(f.width) || null, Number(f.height) || null, thumb && thumb.size ? 1 : 0, row.id, t, t);
+      await c.env.FILES.put(`f/${file.id}/orig`, shot, { httpMetadata: { contentType: shot.type } });
+      if (thumb && thumb.size && thumb.size < 1024 * 1024) await c.env.FILES.put(`f/${file.id}/thumb`, thumb, { httpMetadata: { contentType: thumb.type || 'image/jpeg' } });
+    }
+    await logActivity(c, { verb: 'created', type: 'ticket', targetId: row.id, title,
+      data: { kind: 'feedback', number: row.number, via: 'feedback', reporter: name || email || 'A visitor', excerpt: message.slice(0, 160) } });
+    const members = await all(db, `SELECT user_id FROM workspace_members WHERE workspace_id = ?`, ws.id);
+    await notify(c, members.map((m) => ({ userId: m.user_id, kind: 'feedback' })),
+      { targetType: 'ticket', targetId: row.id, title, number: row.number, excerpt: message.slice(0, 200) });
+    return { id: row.id, number: row.number };
+  } finally {
+    Object.assign(c, saved);
+  }
+}
+
 export default function (route) {
   // ---------- settings (signed-in) ----------
   route('GET', '/api/widget', async (c) => {
@@ -102,6 +152,35 @@ export default function (route) {
     const fresh = await first(db, `SELECT * FROM workspaces WHERE id = ?`, ws.id);
     return json({ key: fresh.widget_key, settings: widgetSettings(fresh), site_url: fresh.site_url });
   }, { sessionOnly: true });
+
+  // ---------- in-app "Send feedback" (signed-in, any workspace) ----------
+  // Goes to the operator's own workspace (env FEEDBACK_WORKSPACE_ID), even for
+  // people who aren't in it. They don't become members and can't read anything.
+  route('POST', '/api/feedback', async (c) => {
+    const id = Number(c.env.FEEDBACK_WORKSPACE_ID);
+    if (!id) throw notFound('Feedback isn’t switched on for this Bench');
+    const ws = await first(c.env.DB, `SELECT * FROM workspaces WHERE id = ?`, id);
+    if (!ws) throw notFound('Feedback isn’t switched on for this Bench');
+    await rateLimit(c.env.DB, 'feedback:' + c.user.id, 10, 60 * 60, 'feedback messages');
+    let form;
+    try { form = await c.request.formData(); } catch { throw bad('Expected a form'); }
+    const message = String(form.get('message') || '').replace(/\r\n?/g, '\n').trim().slice(0, 5000);
+    if (!message) throw bad('Write a few words first.');
+    let meta = {};
+    try { meta = JSON.parse(String(form.get('meta') || '{}')); } catch { /* ignore */ }
+    const shot = form.get('screenshot');
+    const hasShot = shot && typeof shot.arrayBuffer === 'function' && shot.size > 0 && /^image\/(png|jpeg|webp)$/.test(shot.type) && shot.size <= MAX_SHOT;
+    // Name and email come from the account, never from the form.
+    const u = c.user;
+    const from = c.ws ? ` (workspace “${c.ws.name}”)` : '';
+    const { number } = await createFeedbackTicket(c, ws, {
+      message, name: u.name, email: u.email, pageUrl: str(form.get('page_url'), 1000), pageTitle: '',
+      shot: hasShot ? shot : null, width: form.get('width'), height: form.get('height'),
+      via: 'in-app feedback' + from, source: 'widget', meta: { viewport: meta.viewport, dpr: meta.dpr, lang: meta.lang },
+      ua: c.request.headers.get('user-agent') || '',
+    });
+    return json({ ok: true });
+  }, { anyWs: true });
 
   // ---------- public, used by widget.js on the website ----------
   route('OPTIONS', '/api/widget/:key/:what', async (c) => {
@@ -162,31 +241,11 @@ export default function (route) {
     const firstLine = message.split('\n')[0];
     const title = (firstLine.length > 90 ? firstLine.slice(0, 87).trimEnd() + '…' : firstLine) || 'Feedback';
 
-    c.ws = { id: ws.id, name: ws.name, site_url: ws.site_url };
-    c.user = null;
-    c.actorName = name || 'a visitor';
-    const t = now();
-    const row = await first(db,
-      `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, tags, page_url, position, source, reporter,
-         created_by, updated_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'feedback', 'new', 'normal', '', ?, ?, 'widget', ?, NULL, NULL, ?, ?) RETURNING id, number`,
-      ws.id, await nextNumber(c), title, body, pageUrl, await topPosition(c, 'new'), reporter, t, t);
-
-    if (hasShot && c.env.FILES) {
-      const f = await first(db,
-        `INSERT INTO files (workspace_id, name, content_type, size, width, height, has_thumb, parent_type, parent_id, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'ticket', ?, NULL, ?, ?) RETURNING id`,
-        ws.id, 'screenshot.' + (shot.type === 'image/png' ? 'png' : 'jpg'), shot.type, shot.size,
-        Number(form.get('width')) || null, Number(form.get('height')) || null, thumb && thumb.size ? 1 : 0, row.id, t, t);
-      await c.env.FILES.put(`f/${f.id}/orig`, shot, { httpMetadata: { contentType: shot.type } });
-      if (thumb && thumb.size && thumb.size < 1024 * 1024) await c.env.FILES.put(`f/${f.id}/thumb`, thumb, { httpMetadata: { contentType: thumb.type || 'image/jpeg' } });
-    }
-    await logActivity(c, { verb: 'created', type: 'ticket', targetId: row.id, title,
-      data: { kind: 'feedback', number: row.number, via: 'feedback', reporter: name || email || 'A visitor', excerpt: message.slice(0, 160) } });
-    const members = await all(db, `SELECT user_id FROM workspace_members WHERE workspace_id = ?`, ws.id);
-    await notify(c, members.map((m) => ({ userId: m.user_id, kind: 'feedback' })),
-      { targetType: 'ticket', targetId: row.id, title, number: row.number, excerpt: message.slice(0, 200) });
-    return json({ ok: true, number: row.number }, 200, cors(origin));
+    const { number } = await createFeedbackTicket(c, ws, {
+      message, name, email, pageUrl, pageTitle, shot: hasShot ? shot : null, thumb, width: form.get('width'), height: form.get('height'),
+      via: 'the feedback button', source: 'widget', meta, ua: c.request.headers.get('user-agent') || '',
+    });
+    return json({ ok: true, number }, 200, cors(origin));
   }, { hook: true });
 }
 
