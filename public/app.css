@@ -994,6 +994,7 @@ button.nav-item { width: 100%; border: 0; background: none; font: inherit; font-
   .markup-actions { margin-left: auto; }
   .board { grid-auto-columns: minmax(260px, 82vw); }
   .tickets-page.mode-board { padding-right: 0; }
+  .tickets-page.mode-board > :not(.board) { margin-right: 14px; }
 }
 @media (max-width: 700px) {
   .hide-sm { display: none; }
@@ -1126,3 +1127,26 @@ button.nav-item { width: 100%; border: 0; background: none; font: inherit; font-
 .connect-page .claude-url, .connect-page p { max-width: 62ch; }
 .connect-steps { max-width: 62ch; padding-left: 22px; margin: 16px 0; }
 .connect-steps li { margin: 6px 0; }
+/* ---------- phones: touch-sized controls ----------
+   Primary controls are at least 40px tall, and inputs are 16px so iOS Safari doesn't zoom in on focus.
+   Small inline links keep their look but get a larger invisible tap area. */
+@media (max-width: 900px) {
+  input, select, textarea, .searchbar input, .inline-select select, .bulk-bar select { font-size: 16px; }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), select { min-height: 40px; }
+  .searchbar { height: 44px; }
+  .searchbar.slim { height: 44px; }
+  .btn, .btn.small { min-height: 40px; }
+  .btn.wide { min-height: 44px; }
+  .icon-btn { width: 40px; height: 40px; }
+  .badge-link { width: 40px; height: 40px; }
+  .topbar { gap: 2px; padding-left: 6px; padding-right: 6px; }
+  .brand.small { min-height: 40px; }
+  .seg button { height: 36px; }
+  .link-box input { font-size: 16px; flex-basis: 200px; }
+  .chip-btn { min-height: 40px; }
+  .link-btn { position: relative; }
+  .link-btn::after { content: ""; position: absolute; inset: -11px -6px; }
+  .composer-bar { gap: 6px; }
+  .composer-bar .inline-select { flex: 1 1 150px; min-width: 0; }
+  .composer-bar .inline-select select { flex: 1; min-width: 0; }
+}
