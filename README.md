@@ -187,19 +187,21 @@ screenshot library (modern-screenshot, MIT) only loads when someone clicks the b
 
 ## Feedback about Bench itself
 
-Set `FEEDBACK_WORKSPACE_ID` to the id of your own workspace (Pages → Settings → Variables
-and Secrets; the id is the number in `?ws=` links) and everyone signed in gets a **Send
-feedback** button at the bottom of the sidebar. A short form (message, optional screenshot)
+Set `FEEDBACK_WORKSPACE_ID` to the id of your own workspace under `[vars]` in
+`wrangler.toml` (the id is the number in `?ws=` links), then deploy, and everyone signed in
+gets a **Send feedback** button at the bottom of the sidebar. A short form (message, optional screenshot)
 creates a Feedback ticket in that workspace, marked "From Jane <jane@x> via in-app feedback",
 with the page they were on and their browser. Senders don't need to be members of that
-workspace and don't become members. Each person can send 10 an hour. Leave the variable
-unset and the button is hidden.
+workspace and don't become members. Each person can send 10 an hour. Set it to `""` and the
+button is hidden. (Because `wrangler.toml` sets `pages_build_output_dir`, it manages the
+project's plain variables; ones typed into the dashboard aren't used. Secrets still go in with
+`wrangler pages secret put`.)
 
 ## Sign-up
 
 Anyone can create their own workspace at **Create a workspace** on the sign-in screen
 (with Google or an email code). New workspaces start with a short getting-started list.
-To close sign-ups, add the variable `SIGNUPS=off` in Cloudflare.
+To close sign-ups, add `SIGNUPS = "off"` under `[vars]` in `wrangler.toml` and deploy.
 
 ## Signing in
 
