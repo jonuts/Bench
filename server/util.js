@@ -38,6 +38,13 @@ export async function readJson(c) {
 }
 
 export const str = (v, max = 500) => String(v ?? '').trim().slice(0, max);
+
+// The workspace that receives in-app feedback (env FEEDBACK_WORKSPACE_ID), or 0 when off.
+// Tolerates what people type into a dashboard: spaces, quotes, "4" or "#4".
+export function feedbackWorkspaceId(env) {
+  const n = parseInt(String(env?.FEEDBACK_WORKSPACE_ID ?? '').replace(/[\s"'#]/g, ''), 10);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
 export const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 export function id(v) {

@@ -10,7 +10,7 @@ import { AGENT_EMAIL, addAgent, createWorkspace, getMembers, logActivity, useMem
 import { emailConfigured, sendInviteEmail } from '../notify.js';
 import { authMethods, checkCode, clearGoogleCookie, googleFinish, googleStart, safeNext, sendCode } from '../login.js';
 import {
-  HttpError, all, bad, first, forbidden, id, json, notFound, now, randomToken, readJson, run, sha256hex, str,
+  HttpError, all, bad, feedbackWorkspaceId, first, forbidden, id, json, notFound, now, randomToken, readJson, run, sha256hex, str,
 } from '../util.js';
 
 const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -40,7 +40,7 @@ export async function sessionPayload(c) {
     via_token: Boolean(c.viaToken),
     files_enabled: Boolean(c.env.FILES),
     is_admin: isAdmin(c.env, c.user),
-    feedback_enabled: Boolean(Number(c.env.FEEDBACK_WORKSPACE_ID)),
+    feedback_enabled: feedbackWorkspaceId(c.env) > 0,
   };
 }
 

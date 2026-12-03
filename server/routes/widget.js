@@ -9,7 +9,7 @@
 import { bumpThrottle, checkThrottle, rateLimit } from '../auth.js';
 import { logActivity } from '../db.js';
 import { notify } from '../notify.js';
-import { HttpError, all, bad, first, json, notFound, now, randomToken, readJson, run, str } from '../util.js';
+import { HttpError, all, bad, first, json, notFound, now, feedbackWorkspaceId, randomToken, readJson, run, str } from '../util.js';
 import { topPosition } from './tickets.js';
 
 const MAX_SHOT = 8 * 1024 * 1024;
@@ -157,7 +157,7 @@ export default function (route) {
   // Goes to the operator's own workspace (env FEEDBACK_WORKSPACE_ID), even for
   // people who aren't in it. They don't become members and can't read anything.
   route('POST', '/api/feedback', async (c) => {
-    const id = Number(c.env.FEEDBACK_WORKSPACE_ID);
+    const id = feedbackWorkspaceId(c.env);
     if (!id) throw notFound('Feedback isn’t switched on for this Bench');
     const ws = await first(c.env.DB, `SELECT * FROM workspaces WHERE id = ?`, id);
     if (!ws) throw notFound('Feedback isn’t switched on for this Bench');
