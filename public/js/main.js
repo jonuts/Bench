@@ -12,6 +12,7 @@ import { InvitePage, LoginPage, SetupPage, SignupPage } from './views/auth.js';
 import { DemoPage, DemosPage } from './views/demos.js';
 import { InboxPage } from './views/inbox.js';
 import { MilestonesPage } from './views/milestones.js';
+import { ConnectClaudePage } from './views/connect.js';
 import { MyWorkPage } from './views/mywork.js';
 import { CommandMenu, ShortcutSheet } from './views/palette.js';
 import { ScreensPage } from './views/screens.js';
@@ -136,6 +137,7 @@ function Page({ route }) {
     case 'activity': return html`<${ActivityPage} />`;
     case 'inbox': return html`<${InboxPage} />`;
     case 'me': return html`<${MyWorkPage} />`;
+    case 'connect-claude': return html`<${ConnectClaudePage} />`;
     case 'settings': return html`<${SettingsPage} route=${route} />`;
     default:
       go(ticketsUrl('status:open'), { replace: true });

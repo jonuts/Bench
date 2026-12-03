@@ -98,6 +98,9 @@ export default function (route) {
     const db = c.env.DB;
     const spec = await getSpec(c, id(c.params.id));
     const b = await readJson(c);
+    // Refuse before changing anything, so a refused request leaves no partial edit behind.
+    const newStatus = has(b, 'status') ? oneOf(b.status, SPEC_STATUSES, 'status') : null;
+    if (newStatus === 'agreed') noAppSignoff(c);
     const title = has(b, 'title') ? str(b.title, 200) : spec.title;
     const body = has(b, 'body') ? String(b.body ?? '').slice(0, 200000) : spec.body;
     if (!title) throw bad('A spec needs a title');
@@ -125,8 +128,7 @@ export default function (route) {
       }
     }
     if (has(b, 'status')) {
-      const status = oneOf(b.status, SPEC_STATUSES, 'status');
-      if (status === 'agreed') noAppSignoff(c);
+      const status = newStatus;
       const current = (await getSpec(c, spec.id)).status;
       if (status !== current) {
         await run(db, `UPDATE specs SET status = ?, updated_at = ?, updated_by = ? WHERE id = ?`, status, now(), c.user.id, spec.id);

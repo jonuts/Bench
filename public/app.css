@@ -1088,3 +1088,8 @@ textarea { resize: vertical; line-height: 1.5; }
 .suggest li { padding: 5px 9px; border-radius: 4px; font-size: 13.5px; cursor: pointer; font-family: ui-monospace, monospace; }
 .suggest li.on { background: var(--lume); }
 .suggest .suggest-hint { font: 11.5px/1.4 inherit; font-family: inherit; color: var(--ink-faint); cursor: default; padding-top: 6px; }
+
+/* Connect Claude page */
+.connect-page .claude-url, .connect-page p { max-width: 62ch; }
+.connect-steps { max-width: 62ch; padding-left: 22px; margin: 16px 0; }
+.connect-steps li { margin: 6px 0; }

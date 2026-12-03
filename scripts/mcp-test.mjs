@@ -168,6 +168,22 @@ let res2 = await viaApi('POST', `/specs/${specId}/signoff`, {});
 ok(res2.status === 403, 'Claude can’t sign off a spec');
 res2 = await viaApi('PATCH', `/specs/${specId}`, { status: 'agreed' });
 ok(res2.status === 403, 'Claude can’t mark a spec agreed');
+res2 = await viaApi('DELETE', `/specs/${specId}/signoff`);
+ok(res2.status === 403, 'Claude can’t withdraw a sign-off either');
+res2 = await viaApi('PATCH', `/specs/${specId}`, { body: 'changed + agreed', base_version: 2, status: 'agreed' });
+ok(res2.status === 403, 'Claude can’t edit and mark agreed in one request');
+res2 = await viaApi('POST', `/import`, { tickets: [{ title: 'x' }], specs: [{ title: 'Sneaky', body: 'x', status: 'agreed' }] });
+ok(res2.status === 403, 'Claude can’t import a spec as agreed (session-only)');
+const sgot = await (await viaApi('GET', `/specs/${specId}`)).json();
+ok(sgot.spec.status !== 'agreed' && sgot.signoffs.length === 0, 'the spec is still unsigned and not agreed after every attempt');
+let tl2 = await client.listTools();
+ok(!tl2.tools.some((t) => /sign|agree/i.test(t.name)), 'no MCP tool is named for sign-off or agreeing');
+const upd = tl2.tools.find((t) => t.name === 'update_spec');
+ok(!upd.inputSchema.properties.status.enum.includes('agreed'), 'update_spec status enum has no "agreed"');
+r = await client.callTool({ name: 'update_spec', arguments: { spec: String(specId), status: 'agreed' } }).then((x) => ({ err: x.isError, text: x.content[0].text }), (e) => ({ err: true, text: String(e.message) }));
+ok(r.err, 'update_spec with status "agreed" is refused even if sent anyway: ' + r.text.slice(0, 80));
+const sgot2 = await (await viaApi('GET', `/specs/${specId}`)).json();
+ok(sgot2.spec.status !== 'agreed', 'still not agreed');
 r = await call('update_spec', { spec: 'Checkout', status: 'review' });
 ok(!r.err && /\[review\]/.test(r.text), 'update_spec status → review');
 r = await call('create_ticket', { title: 'Apple Pay', spec: 'Checkout' });
@@ -201,7 +217,56 @@ r = await call('update_milestone', { milestone: 'Launch', due_date: '2027-02-01'
 ok(!r.err && /target 2027-02-01/.test(r.text) && /completed/.test(r.text), 'update_milestone');
 r = await call('recent_activity', { limit: 12 });
 ok(/via Claude created the spec|via Claude created spec/i.test(r.text) || /via Claude .*Checkout flow/.test(r.text), 'spec writes show in activity via Claude');
+
+// Audit: every write the connector makes is recorded "via Claude" (activity and ticket timeline).
+const actRows = async () => (await (await viaApi('GET', '/activity')).json()).items;
+const before = Math.max(0, ...(await actRows()).map((x) => x.id));
+const A = await call('create_ticket', { title: 'Audit A', kind: 'task' });
+const an = Number(A.text.match(/#(\d+)/)[1]);
+const B = await call('create_ticket', { title: 'Audit B', kind: 'task', parent: an });
+const bn = Number(B.text.match(/#(\d+)/)[1]);
+await call('update_ticket', { number: an, status: 'doing' });
+await call('update_ticket', { number: an, assignee: 'Claude' });
+await call('update_ticket', { number: an, add_tags: 'audit', priority: 'high', due_date: '2027-03-01' });
+await call('update_ticket', { number: an, description: 'new text' });
+await call('update_ticket', { number: an, milestone: 'Launch' });
+await call('add_comment', { number: an, text: 'audit comment' });
+await call('add_comment', { number: an, text: 'closing', status: 'done' });
+await call('link_tickets', { number: an, kind: 'relates', other: bn });
+await call('link_tickets', { number: bn, kind: 'duplicates', other: an });
+await call('create_spec', { title: 'Audit spec', body: '- one\n- two\n' });
+await call('update_spec', { spec: 'Audit spec', body: '- one\n- two\n- three\n' });
+await call('update_spec', { spec: 'Audit spec', status: 'review' });
+await call('update_spec', { spec: 'Audit spec', archived: true });
+await call('create_milestone', { title: 'Audit milestone' });
+await call('update_milestone', { milestone: 'Audit milestone', completed: true });
+await call('update_milestone', { milestone: 'Audit milestone', archived: true });
+const fresh = (await actRows()).filter((x) => x.id > before);
+ok(fresh.length >= 12, `audit produced ${fresh.length} activity rows`);
+ok(fresh.every((x) => x.via === 'Claude'), 'every activity row from MCP writes says via Claude' + (fresh.some((x) => x.via !== 'Claude') ? ': ' + JSON.stringify(fresh.filter((x) => x.via !== 'Claude').map((x) => x.verb + ' ' + x.target_type)) : ''));
+for (const [type, verb] of [['ticket', 'created'], ['ticket', 'updated'], ['ticket', 'commented'], ['spec', 'created'], ['spec', 'edited'], ['spec', 'status'], ['spec', 'archived'], ['milestone', 'created'], ['milestone', 'completed'], ['milestone', 'archived']]) {
+  ok(fresh.some((x) => x.target_type === type && x.verb === verb && x.via === 'Claude'), `activity: ${verb} ${type} via Claude`);
+}
+const tick = (await (await viaApi('GET', `/tickets/${an}`)).json());
+const rows = tick.timeline.filter((c) => c.user_id);
+ok(rows.length >= 3 && rows.every((c) => c.via === 'Claude'), 'ticket timeline rows (changes, comments, links) all say via Claude: ' + rows.length);
+const tickB = (await (await viaApi('GET', `/tickets/${bn}`)).json());
+ok(tickB.timeline.filter((c) => c.user_id).every((c) => c.via === 'Claude'), 'linked ticket’s timeline rows say via Claude too');
 await client.close();
+
+// A personal API token used through /mcp is Claude too, so it's marked and can't sign off.
+{
+  const jp = (path, body) => fetch(BASE + '/api' + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-bench': '1' }, body: JSON.stringify(body) });
+  let lg;
+  if (usesCodes) { const { dev_code } = await (await jp('/login/code', { email: 'jonah@example.com' })).json(); lg = await jp('/login/verify', { email: 'jonah@example.com', code: dev_code }); }
+  else lg = await jp('/login', { email: 'jonah@example.com', password: 'password123' });
+  const ck = lg.headers.get('set-cookie').split(';')[0];
+  const ptk = (await (await fetch(BASE + '/api/tokens', { method: 'POST', headers: { 'content-type': 'application/json', 'x-bench': '1', cookie: ck }, body: JSON.stringify({ name: 'audit' }) })).json()).token;
+  const rpc = async (name, args) => (await (await fetch(BASE + '/mcp', { method: 'POST', headers: { 'x-api-key': ptk, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
+  await rpc('create_ticket', { title: 'Personal token audit' });
+  const ac = (await (await fetch(BASE + '/api/activity', { headers: { cookie: ck } })).json()).items;
+  ok(ac[0].verb === 'created' && ac[0].via === 'Claude', 'personal token through /mcp is marked via Claude');
+}
 
 // refresh + revoke
 const rf = await fetch(asm.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: reg.client_id }) });

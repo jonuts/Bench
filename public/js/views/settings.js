@@ -277,6 +277,7 @@ function Claude() {
     <div class="claude-url"><span class="field-label">Connector URL</span>
       <div class="link-box"><input readonly value=${url} onFocus=${(e) => e.target.select()} />
         <button class="btn small" onClick=${() => copyText(url, 'URL copied')}><${Icon} name="copy" size=${14} /> Copy</button></div></div>
+    <p class="small"><a href="#/connect-claude">Step-by-step setup page</a></p>
     <details class="howto" open=${list && !list.length}>
       <summary>Set it up in Claude</summary>
       <ol class="small">

@@ -35,7 +35,7 @@ function GettingStarted({ onClose }) {
     ['#/new', 'plus', 'Create your first ticket', 'or press C anywhere'],
     ['#/settings', 'user', 'Invite your team', 'Settings → People'],
     ['#/settings?s=feedback', 'message-square', 'Put the feedback button on your site', 'feedback lands here as tickets'],
-    ['#/settings?s=claude', 'plug', 'Connect Claude', 'ask Claude about your tickets'],
+    ['#/connect-claude', 'plug', 'Connect Claude', 'ask Claude about your tickets'],
   ];
   return html`<section class="getting-started">
     <div class="row"><h2>Welcome to ${ws?.name || 'Bench'}</h2><span class="grow"></span>
