@@ -91,7 +91,7 @@ function TemplateEditor({ t, onDone }) {
   const save = async (e) => {
     e.preventDefault();
     try {
-      if (t.id) await patch(`/templates/${t.id}`, f);
+      if (t.id) await patch(`/templates/${t.number}`, f);
       else await post('/templates', f);
       await refreshTemplates();
       onDone();
@@ -123,7 +123,7 @@ function Templates() {
         <span class="muted small">${KINDS.find((k) => k.id === t.kind)?.label}${t.tags ? ', ' + t.tags : ''}</span>
         <span class="grow"></span>
         <button class="btn ghost small" onClick=${() => setEditing(t)}>Edit</button>
-        <button class="btn ghost small danger" onClick=${async () => { if (confirm(`Delete the template “${t.name}”?`)) { await del(`/templates/${t.id}`); refreshTemplates(); } }}>Delete</button>
+        <button class="btn ghost small danger" onClick=${async () => { if (confirm(`Delete the template “${t.name}”?`)) { await del(`/templates/${t.number}`); refreshTemplates(); } }}>Delete</button>
       </li>`)}
     </ul>
     ${editing ? html`<${TemplateEditor} key=${editing.id || 'new'} t=${editing} onDone=${() => setEditing(null)} />`
@@ -179,7 +179,7 @@ function Webhooks() {
         ${h.last_at ? `Last: ${h.last_status || 'failed'}` : 'Not used yet'}</span>
       <span class="grow"></span>
       ${!/slack\.com|discord/.test(h.url) && html`<button class="link-btn small" onClick=${() => copyText(h.secret, 'Signing secret copied')}>Copy secret</button>`}
-      <button class="btn ghost small danger" onClick=${async () => { await del(`/webhooks/${h.id}`); load(); }}>Remove</button>
+      <button class="btn ghost small danger" onClick=${async () => { await del(`/webhooks/${h.number}`); load(); }}>Remove</button>
     </li>`)}</ul>` : null}
     <form class="row gap" onSubmit=${add}>
       <input class="grow" type="url" required placeholder="https://hooks.slack.com/services/…" value=${url} onInput=${(e) => setUrl(e.target.value)} />

@@ -28,7 +28,7 @@ ok(second.s === 413, 'a second 600 KB is refused (413)');
 ok(/used its 1 MB/.test(second.j?.error || second.j?.message || ''), 'message says storage is used up: ' + (second.j?.error || second.j?.message));
 ok((await upload('a', 300)).s === 200, 'a smaller file that still fits goes through');
 ok((await upload('b', 600)).s === 200, 'another workspace has its own allowance');
-ok((await api('a', 'DELETE', '/files/' + first.j.file.id)).s < 300, 'delete a file');
+ok((await api('a', 'DELETE', '/files/' + first.j.file.number)).s < 300, 'delete a file');
 ok((await upload('a', 600)).s === 200, 'space freed by deleting can be used again');
 // Per-file limit: 25 MB, a clear 413 that names both sizes, whatever the quota.
 const big = await upload('b', 26 * 1024, 'big.bin');

@@ -63,7 +63,9 @@ export async function notify(c, items, { targetType, targetId, commentId = null,
       userId, c.ws.id, kind, actorId, targetType, targetId, commentId, String(title).slice(0, 200), String(excerpt).slice(0, 280), t);
     sent.push({ id: row.id, user: u, kind });
   }
-  const url = targetUrl(c.url.origin, c.ws.id, targetType, targetId, number);
+  const table = { spec: 'specs', demo: 'demos' }[targetType];
+  const linkNumber = table ? (await first(db, `SELECT number FROM ${table} WHERE id = ?`, targetId))?.number : number;
+  const url = targetUrl(c.url.origin, c.ws.id, targetType, targetId, linkNumber);
   const job = Promise.all(sent.map((s) => deliver(c, s, { title, excerpt, url, number }))).catch((e) => console.error('notify', e));
   if (c.ctx?.waitUntil) c.ctx.waitUntil(job);
   else await job;

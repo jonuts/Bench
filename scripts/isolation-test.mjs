@@ -99,8 +99,8 @@ ok(!leaked.length, 'no read endpoint shows B anything from A' + (leaked.length ?
 
 // Direct reads by number or id.
 const direct = [
-  [`/tickets/${tkA.number}`], [`/tickets/${tkA2.number}`], [`/specs/${specA.id}`], [`/specs/${specA.id}/versions/1`],
-  [`/demos/${demoA.id}`], [`/demos/${demoA.id}/view`], [`/files/${fileA.id}`], [`/files/${fileA.id}/raw`], [`/files/${fileA.id}/thumb`], [`/files/${fileA.id}/img`], [`/files/${fileA.id}/download`],
+  [`/tickets/${tkA.number}`], [`/tickets/${tkA2.number}`], [`/specs/${specA.number}`], [`/specs/${specA.number}/versions/1`],
+  [`/demos/${demoA.number}`], [`/demos/${demoA.number}/view`], [`/files/${fileA.number}`], [`/files/${fileA.number}/raw`], [`/files/${fileA.number}/thumb`], [`/files/${fileA.number}/img`], [`/files/${fileA.number}/download`],
 ];
 leaked = [];
 for (const [p] of direct) for (const hnt of hints) {
@@ -110,7 +110,7 @@ for (const [p] of direct) for (const hnt of hints) {
 ok(!leaked.length, 'no read by id or number reaches A’s content' + (leaked.length ? ': ' + leaked.join('; ') : ''));
 const t1 = await B.get('/tickets/1', { ws: wsA });
 ok(t1.status === 200 && t1.data.ticket?.title === 'Beta ticket one', 'ticket #1 with A’s workspace named still returns B’s own #1, never A’s');
-for (const [p] of [[`/specs/${specA.id}`], [`/demos/${demoA.id}`], [`/files/${fileA.id}`], [`/milestones/${msA.id}`]]) {
+for (const [p] of [[`/specs/${specA.number}`], [`/demos/${demoA.number}`], [`/files/${fileA.number}`], [`/milestones/${msA.number}`]]) {
   const r = await B.get(p, { ws: wsB });
   ok(r.status === 404 || r.status === 403 || r.status === 405, `GET ${p} as B is refused (${r.status})`);
 }
@@ -119,23 +119,23 @@ for (const [p] of [[`/specs/${specA.id}`], [`/demos/${demoA.id}`], [`/files/${fi
 const writes = [
   ['PATCH', `/tickets/${tkA.number}`, { title: 'HACKED' }],
   ['DELETE', `/tickets/${tkA.number}`],
-  ['PATCH', `/specs/${specA.id}`, { title: 'HACKED', body: 'HACKED' }],
-  ['POST', `/specs/${specA.id}/signoff`, {}],
-  ['DELETE', `/specs/${specA.id}`],
-  ['PATCH', `/milestones/${msA.id}`, { title: 'HACKED' }],
-  ['DELETE', `/milestones/${msA.id}`],
-  ['PATCH', `/demos/${demoA.id}`, { title: 'HACKED', html: 'HACKED' }],
-  ['POST', `/demos/${demoA.id}/duplicate`, {}],
-  ['DELETE', `/demos/${demoA.id}`],
+  ['PATCH', `/specs/${specA.number}`, { title: 'HACKED', body: 'HACKED' }],
+  ['POST', `/specs/${specA.number}/signoff`, {}],
+  ['DELETE', `/specs/${specA.number}`],
+  ['PATCH', `/milestones/${msA.number}`, { title: 'HACKED' }],
+  ['DELETE', `/milestones/${msA.number}`],
+  ['PATCH', `/demos/${demoA.number}`, { title: 'HACKED', html: 'HACKED' }],
+  ['POST', `/demos/${demoA.number}/duplicate`, {}],
+  ['DELETE', `/demos/${demoA.number}`],
   ['PATCH', `/comments/${cmA.id}`, { body: 'HACKED' }],
   ['DELETE', `/comments/${cmA.id}`],
-  ['PATCH', `/views/${viewA.id}`, { name: 'HACKED' }],
-  ['DELETE', `/views/${viewA.id}`],
-  ['PATCH', `/templates/${tplA.id}`, { name: 'HACKED' }],
-  ['DELETE', `/templates/${tplA.id}`],
-  ['PATCH', `/files/${fileA.id}`, { name: 'HACKED' }],
-  ['PUT', `/files/${fileA.id}/render`, {}],
-  ['DELETE', `/files/${fileA.id}`],
+  ['PATCH', `/views/${viewA.number}`, { name: 'HACKED' }],
+  ['DELETE', `/views/${viewA.number}`],
+  ['PATCH', `/templates/${tplA.number}`, { name: 'HACKED' }],
+  ['DELETE', `/templates/${tplA.number}`],
+  ['PATCH', `/files/${fileA.number}`, { name: 'HACKED' }],
+  ['PUT', `/files/${fileA.number}/render`, {}],
+  ['DELETE', `/files/${fileA.number}`],
   ['DELETE', `/links/${linkA?.id}`],
   ['POST', `/tickets/${tkA.number}/links`, { kind: 'relates', number: tkA2.number }],
   ['POST', `/tickets/${tkA.number}/move`, { workspace_id: wsB }],
@@ -155,13 +155,13 @@ await B.patch('/settings', { workspace_name: 'Beta Co' }, { ws: wsB }); // B may
 const after = (await A.get(`/tickets/${tkA.number}`, { ws: wsA })).data;
 ok(after.ticket?.title === `${SECRET} ticket` && !JSON.stringify(after).includes('HACKED'), 'A’s ticket is untouched (title, comments, files, links)');
 ok((await A.get(`/tickets/${tkA2.number}`, { ws: wsA })).status === 200, 'A’s second ticket still exists after B’s delete and bulk attempts');
-const specNow = (await A.get(`/specs/${specA.id}`, { ws: wsA })).data;
+const specNow = (await A.get(`/specs/${specA.number}`, { ws: wsA })).data;
 ok(!JSON.stringify(specNow).includes('HACKED') && specNow.spec?.status !== 'agreed', 'A’s spec is untouched and not signed off by B');
 ok((await A.get(`/milestones`, { ws: wsA })).text.includes(`${SECRET} milestone`) && !(await A.get(`/milestones`, { ws: wsA })).text.includes('HACKED'), 'A’s milestone is untouched');
-ok(!(await A.get(`/demos/${demoA.id}`, { ws: wsA })).text.includes('HACKED'), 'A’s demo is untouched');
+ok(!(await A.get(`/demos/${demoA.number}`, { ws: wsA })).text.includes('HACKED'), 'A’s demo is untouched');
 ok((await A.get('/views', { ws: wsA })).text.includes(`${SECRET} view`), 'A’s saved view is untouched');
 ok((await A.get('/templates', { ws: wsA })).text.includes(`${SECRET} tpl`), 'A’s template is untouched');
-ok((await A.get(`/files/${fileA.id}/raw`, { ws: wsA })).text.includes(`${SECRET} file`), 'A’s file is untouched');
+ok((await A.get(`/files/${fileA.number}/raw`, { ws: wsA })).text.includes(`${SECRET} file`), 'A’s file is untouched');
 const settingsNow = (await A.get('/session', { ws: wsA })).data;
 ok(settingsNow.workspace?.name === 'Alpha Co', 'A’s workspace name is untouched');
 ok((await A.get('/session', { ws: wsA })).data.members?.length >= 3, 'A’s members are untouched (A, Claude, C)');
@@ -206,7 +206,7 @@ const removed = await A.del(`/members/${joinD.data.user.id}`, { ws: wsA });
 ok(removed.status === 200, 'A removed D');
 const dAfter = await D.get('/tickets', { ws: wsA });
 const dTicket = await D.get(`/tickets/${tkA.number}`, { ws: wsA });
-const dSpec = await D.get(`/specs/${specA.id}`);
+const dSpec = await D.get(`/specs/${specA.number}`);
 ok(!dAfter.text.includes(SECRET) && !dTicket.text.includes(SECRET) && !dSpec.text.includes(SECRET), 'D can’t read A after being removed');
 
 // ---- the Claude connector (/mcp), with each person's token ----
@@ -230,7 +230,7 @@ ok(bList.text.includes('Beta Co') && !bList.text.includes('Alpha Co') && !bList.
 const mcpCalls = [
   ['search_tickets', {}], ['search_tickets', { query: 'status:any' }], ['search_tickets', { query: SECRET }],
   ['get_ticket', { number: tkA.number }], ['get_ticket', { number: tkA2.number }], ['my_work', {}], ['my_work', { for: 'claude' }], ['inbox', {}],
-  ['list_specs', {}], ['get_spec', { spec: String(specA.id) }], ['get_spec', { spec: 'secret' }], ['list_milestones', {}], ['recent_activity', {}],
+  ['list_specs', {}], ['get_spec', { spec: String(specA.number) }], ['get_spec', { spec: 'secret' }], ['list_milestones', {}], ['recent_activity', {}],
 ];
 leaked = [];
 for (const [name, args] of mcpCalls) {
@@ -243,8 +243,8 @@ for (const [name, args] of mcpCalls) {
 ok(!leaked.length, 'connector: B can’t read anything from A by tool, number, id or workspace name' + (leaked.length ? ': ' + leaked.join('; ') : ''));
 const bWrites = [
   ['update_ticket', { number: tkA.number, title: 'HACKED' }], ['add_comment', { number: tkA.number, text: 'HACKED' }],
-  ['create_ticket', { title: 'HACKED', milestone: msA.title }], ['update_spec', { spec: String(specA.id), body: 'HACKED' }],
-  ['update_milestone', { milestone: String(msA.id), title: 'HACKED' }], ['link_tickets', { number: tkA.number, kind: 'relates', other: tkA2.number }],
+  ['create_ticket', { title: 'HACKED', milestone: msA.title }], ['update_spec', { spec: String(specA.number), body: 'HACKED' }],
+  ['update_milestone', { milestone: String(msA.number), title: 'HACKED' }], ['link_tickets', { number: tkA.number, kind: 'relates', other: tkA2.number }],
 ];
 for (const [name, args] of bWrites) for (const workspace of [undefined, 'Alpha Co', String(wsA)]) await mcp(tokB, name, workspace === undefined ? args : { ...args, workspace });
 const afterMcp = JSON.stringify((await A.get(`/tickets/${tkA.number}`, { ws: wsA })).data);
@@ -263,7 +263,7 @@ ok(noTok.status === 401, 'connector: no token is refused');
 // ---- signed-out ----
 const anon = client('anon');
 leaked = [];
-for (const p of ['/tickets', '/specs', `/tickets/${tkA.number}`, `/files/${fileA.id}/raw`, '/export', '/mywork']) {
+for (const p of ['/tickets', '/specs', `/tickets/${tkA.number}`, `/files/${fileA.number}/raw`, '/export', '/mywork']) {
   const r = await anon.get(p, { ws: wsA });
   if (r.text.includes(SECRET) || r.status === 200) leaked.push(`${p} → ${r.status}`);
 }

@@ -1,7 +1,7 @@
 // Ticket links (blocks / relates / duplicates), bulk edits, moving tickets
 // between workspaces, ticket templates and the cross-workspace "My work".
 
-import { agentId, getMemberships, logActivity } from '../db.js';
+import { byNumber, agentId, getMemberships, logActivity } from '../db.js';
 import {
   KINDS, LINK_KINDS, PRIORITIES, all, bad, first, forbidden, has, id, json, normalizeTags, notFound, now, oneOf, readJson, run, str,
 } from '../util.js';
@@ -38,22 +38,37 @@ async function moveTicket(c, t, target) {
   const position = await topPosition(c, t.status);
   c.ws = prevWs;
   const ts = now();
+  const files = await all(db, `SELECT id, number FROM files WHERE parent_type = 'ticket' AND parent_id = ?`, t.id);
   await db.batch([
     db.prepare(`UPDATE tickets SET workspace_id = ?, number = ?, position = ?, assignee_id = ?, milestone_id = NULL, spec_id = NULL,
       parent_id = NULL, updated_at = ?, updated_by = ? WHERE id = ?`).bind(target.id, number, position, assignee ? t.assignee_id : null, ts, c.user.id, t.id),
     db.prepare(`UPDATE tickets SET parent_id = NULL WHERE parent_id = ?`).bind(t.id),
     db.prepare(`DELETE FROM ticket_links WHERE from_id = ? OR to_id = ?`).bind(t.id, t.id),
-    db.prepare(`UPDATE files SET workspace_id = ? WHERE parent_type = 'ticket' AND parent_id = ?`).bind(target.id, t.id),
+    db.prepare(`UPDATE files SET workspace_id = ?, number = 0 WHERE parent_type = 'ticket' AND parent_id = ?`).bind(target.id, t.id),
     db.prepare(`UPDATE ticket_refs SET workspace_id = ? WHERE ticket_id = ?`).bind(target.id, t.id),
     db.prepare(`DELETE FROM notifications WHERE target_type = 'ticket' AND target_id = ?`).bind(t.id),
     db.prepare(`INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at, via) VALUES ('ticket', ?, ?, '', ?, ?, ?)`)
       .bind(t.id, c.user.id, JSON.stringify([{ field: 'moved', from: `${from.name} #${t.number}`, to: `${target.name} #${number}` }]), ts, c.via || null),
   ]);
+  await renumberEmbeds(db, t.id, files);
   await logActivity(c, { verb: 'moved', type: 'ticket', targetId: t.id, title: t.title, data: { number: t.number, to: target.name } });
   c.ws = target;
   await logActivity(c, { verb: 'created', type: 'ticket', targetId: t.id, title: t.title, data: { kind: t.kind, number, from: from.name } });
   c.ws = from;
   return number;
+}
+
+// Images shown inside the description and comments follow their new numbers.
+async function renumberEmbeds(db, ticketId, before) {
+  if (!before.length) return;
+  const after = new Map((await all(db, `SELECT id, number FROM files WHERE parent_type = 'ticket' AND parent_id = ?`, ticketId)).map((f) => [f.id, f.number]));
+  const map = new Map(before.map((f) => [f.number, after.get(f.id)]));
+  const swap = (s) => String(s).replace(/(\/api\/files\/)(\d+)/g, (m, p, n) => (map.has(Number(n)) ? p + map.get(Number(n)) : m));
+  const t = await first(db, `SELECT body FROM tickets WHERE id = ?`, ticketId);
+  if (swap(t.body) !== t.body) await run(db, `UPDATE tickets SET body = ? WHERE id = ?`, swap(t.body), ticketId);
+  for (const cm of await all(db, `SELECT id, body FROM comments WHERE parent_type = 'ticket' AND parent_id = ?`, ticketId)) {
+    if (swap(cm.body) !== cm.body) await run(db, `UPDATE comments SET body = ? WHERE id = ?`, swap(cm.body), cm.id);
+  }
 }
 
 function targetWorkspace(c, wsId) {
@@ -208,7 +223,8 @@ export default function (route) {
 
   route('PATCH', '/api/templates/:id', async (c) => {
     const db = c.env.DB;
-    const prev = await first(db, `SELECT * FROM templates WHERE id = ? AND workspace_id = ?`, id(c.params.id), c.ws.id);
+    if (c.wrongWs) await byNumber(c, 'templates', id(c.params.id));
+    const prev = await first(db, `SELECT * FROM templates WHERE number = ? AND workspace_id = ?`, id(c.params.id), c.ws.id);
     if (!prev) throw notFound('That template is gone');
     const t = cleanTemplate(await readJson(c), prev);
     await run(db, `UPDATE templates SET name = ?, kind = ?, title = ?, body = ?, tags = ?, priority = ? WHERE id = ?`,
@@ -217,7 +233,8 @@ export default function (route) {
   });
 
   route('DELETE', '/api/templates/:id', async (c) => {
-    await run(c.env.DB, `DELETE FROM templates WHERE id = ? AND workspace_id = ?`, id(c.params.id), c.ws.id);
+    if (c.wrongWs) await byNumber(c, 'templates', id(c.params.id));
+    await run(c.env.DB, `DELETE FROM templates WHERE number = ? AND workspace_id = ?`, id(c.params.id), c.ws.id);
     return json({ ok: true });
   });
 }

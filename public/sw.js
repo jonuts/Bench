@@ -5,7 +5,7 @@
 // cache is only used when the network isn't there. Bump VERSION when the list
 // of app files below changes.
 
-const VERSION = 'bench-v7';
+const VERSION = 'bench-v8';
 const SHELL = [
   '/', '/index.html', '/app.css', '/favicon.svg', '/manifest.webmanifest',
   '/vendor/preact.js', '/vendor/marked.js', '/vendor/purify.js',
@@ -95,8 +95,8 @@ self.addEventListener('push', (e) => {
           title = n.kind === 'test' ? n.title : `${who} ${WORDS[n.kind] || 'updated'} ${ref}`;
           body = n.excerpt || (count > 1 ? `${count} unread in your inbox` : '');
           if (n.target_type === 'ticket' && n.number) url = `/#/t/${n.number}?ws=${n.workspace_id}`;
-          else if (n.target_type === 'spec') url = `/#/specs/${n.target_id}?ws=${n.workspace_id}`;
-          else if (n.target_type === 'demo') url = `/#/demos/${n.target_id}?ws=${n.workspace_id}`;
+          else if (n.target_type === 'spec' && n.target_number) url = `/#/specs/${n.target_number}?ws=${n.workspace_id}`;
+          else if (n.target_type === 'demo' && n.target_number) url = `/#/demos/${n.target_number}?ws=${n.workspace_id}`;
           tag = 'bench-' + (n.target_type || 'x') + '-' + (n.target_id || n.id);
         }
       }

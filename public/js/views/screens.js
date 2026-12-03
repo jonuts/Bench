@@ -2,7 +2,7 @@
 // mark them up, then turn them into tickets.
 
 import { html, useEffect, useRef, useState } from 'preact';
-import { del, get, patch } from '../api.js';
+import { del, filePath, get, patch } from '../api.js';
 import { go, useStore } from '../store.js';
 import {
   DropVeil, Empty, ErrorNote, FileThumb, Icon, Loading, Time, nameOf, toast, uploadAll, useDropFiles, useMarkup, usePasteImages,
@@ -19,8 +19,8 @@ const SCOPES = [
 
 function parentLink(f) {
   if (f.parent_type === 'ticket') return html`<a href=${'#/t/' + f.parent_number}>#${f.parent_number} ${f.parent_title}</a>`;
-  if (f.parent_type === 'spec') return html`<a href=${'#/specs/' + f.parent_id}>Spec: ${f.parent_title}</a>`;
-  if (f.parent_type === 'demo') return html`<a href=${'#/demos/' + f.parent_id}>Demo: ${f.parent_title}</a>`;
+  if (f.parent_type === 'spec') return html`<a href=${'#/specs/' + f.parent_number}>Spec: ${f.parent_title}</a>`;
+  if (f.parent_type === 'demo') return html`<a href=${'#/demos/' + f.parent_number}>Demo: ${f.parent_title}</a>`;
   return html`<span class="muted">Not on a ticket yet</span>`;
 }
 
@@ -50,7 +50,7 @@ export function ScreensPage({ route }) {
     onSaved: replace,
     onDelete: async (f, close) => {
       if (!confirm('Delete this screen? Its markup goes with it, and it disappears from the ticket or spec it’s on. This can’t be undone.')) return;
-      await del(`/files/${f.id}`);
+      await del(filePath(f));
       close();
       setFiles((fs) => fs.filter((x) => x.id !== f.id));
     },
@@ -58,14 +58,14 @@ export function ScreensPage({ route }) {
       <p class="small">${parentLink(f)}</p>
       ${f.source_url && html`<p class="small muted">Captured from <a href=${f.source_url} target="_blank" rel="noopener">${f.source_url}</a></p>`}
       ${f.parent_type !== 'ticket' && html`
-        <button class="btn small" onClick=${() => { close(); go(`/new?file=${f.id}&kind=feedback${f.source_url ? '&url=' + encodeURIComponent(f.source_url) : ''}`); }}>
+        <button class="btn small" onClick=${() => { close(); go(`/new?file=${f.number}&kind=feedback${f.source_url ? '&url=' + encodeURIComponent(f.source_url) : ''}`); }}>
           <${Icon} name="plus" size=${14} /> New ticket from this screen</button>
         <button class="btn ghost small" onClick=${async () => {
           const n = prompt('Attach to which ticket number?');
           const num = Number(String(n || '').replace('#', ''));
           if (!num) return;
           try {
-            await patch(`/files/${f.id}`, { parent_type: 'ticket', parent_number: num });
+            await patch(filePath(f), { parent_type: 'ticket', parent_number: num });
             toast(`Attached to #${num}`);
             close();
             load();

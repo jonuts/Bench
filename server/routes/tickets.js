@@ -1,6 +1,6 @@
 // Tickets, their timeline (comments + field changes, Lighthouse style), and saved views.
 
-import { logActivity, own } from '../db.js';
+import { byNumber, logActivity, own } from '../db.js';
 import { findMentions, notify, wsMembers } from '../notify.js';
 import { DEFAULT_ORDER, parseQuery } from '../query.js';
 import {
@@ -13,6 +13,7 @@ const LIST_COLUMNS = `t.id, t.number, t.title, t.kind, t.status, t.priority, t.a
   (SELECT COUNT(*) FROM comments c WHERE c.parent_type = 'ticket' AND c.parent_id = t.id AND c.body != '') AS comment_count,
   (SELECT COUNT(*) FROM files f WHERE f.parent_type = 'ticket' AND f.parent_id = t.id) AS file_count,
   (SELECT f.id FROM files f WHERE f.parent_type = 'ticket' AND f.parent_id = t.id AND f.content_type LIKE 'image/%' ORDER BY f.id LIMIT 1) AS cover_id,
+  (SELECT f.number FROM files f WHERE f.parent_type = 'ticket' AND f.parent_id = t.id AND f.content_type LIKE 'image/%' ORDER BY f.id LIMIT 1) AS cover_number,
   CASE WHEN t.updated_by IS NOT ? AND (r.read_at IS NULL OR r.read_at < t.updated_at) THEN 1 ELSE 0 END AS unread,
   t.parent_id, t.repeat, (SELECT p.number FROM tickets p WHERE p.id = t.parent_id) AS parent_number,
   (SELECT COUNT(*) FROM tickets s WHERE s.parent_id = t.id) AS sub_total,
@@ -347,11 +348,11 @@ export default function (route) {
                ORDER BY 1`, ticket.id, ticket.id),
       all(db, `SELECT * FROM ticket_refs WHERE ticket_id = ? ORDER BY id`, ticket.id),
       ticket.parent_id ? first(db, `SELECT number, title, status FROM tickets WHERE id = ?`, ticket.parent_id) : null,
-      ticket.spec_id ? first(db, `SELECT id, title, status, body FROM specs WHERE id = ?`, ticket.spec_id) : null,
+      ticket.spec_id ? first(db, `SELECT id, number, title, status, body FROM specs WHERE id = ?`, ticket.spec_id) : null,
     ]);
     // The spec line this ticket was made from, and whether it has since changed.
     const spec_source = spec && ticket.spec_ref
-      ? { id: spec.id, title: spec.title, status: spec.status, ref: ticket.spec_ref, changed: !specHasLine(spec.body, ticket.spec_ref) }
+      ? { id: spec.id, number: spec.number, title: spec.title, status: spec.status, ref: ticket.spec_ref, changed: !specHasLine(spec.body, ticket.spec_ref) }
       : null;
     await run(db, `INSERT OR REPLACE INTO ticket_reads (user_id, ticket_id, read_at) VALUES (?, ?, ?)`, c.user.id, ticket.id, now());
     return json({ ticket, timeline, files, subtasks, links, refs, parent, spec_source });
@@ -493,7 +494,8 @@ export default function (route) {
   route('PATCH', '/api/views/:id', async (c) => {
     const db = c.env.DB;
     const b = await readJson(c);
-    const v = await first(db, `SELECT * FROM views WHERE id = ? AND workspace_id = ?`, id(c.params.id), c.ws.id);
+    if (c.wrongWs) await byNumber(c, 'views', id(c.params.id));
+    const v = await first(db, `SELECT * FROM views WHERE number = ? AND workspace_id = ?`, id(c.params.id), c.ws.id);
     if (!v) throw notFound();
     const name = b.name !== undefined ? str(b.name, 60) : v.name;
     const query = b.query !== undefined ? str(b.query, 500) : v.query;
@@ -504,7 +506,8 @@ export default function (route) {
   });
 
   route('DELETE', '/api/views/:id', async (c) => {
-    await run(c.env.DB, `DELETE FROM views WHERE id = ? AND workspace_id = ?`, id(c.params.id), c.ws.id);
+    if (c.wrongWs) await byNumber(c, 'views', id(c.params.id));
+    await run(c.env.DB, `DELETE FROM views WHERE number = ? AND workspace_id = ?`, id(c.params.id), c.ws.id);
     return json({ ok: true });
   });
 }

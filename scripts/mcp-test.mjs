@@ -153,7 +153,7 @@ ok(/Bench is a small project tracker[\s\S]*Never set "done" yourself on a Claude
 
 // Writing specs and milestones (#2).
 r = await call('create_spec', { title: 'Checkout flow', body: '# Checkout\n\n- [ ] Pay with card\n- [ ] Pay with card\n- [ ] Email receipt\n' });
-const specId = Number(r.text.match(/spec id (\d+)/)?.[1]);
+const specId = Number(r.text.match(/Created spec (\d+)/)?.[1]);
 ok(!r.err && specId && /draft, revision 1/.test(r.text), 'create_spec: ' + r.text.split('\n')[0]);
 r = await call('update_spec', { spec: 'Checkout flow', edits: [{ find: 'Pay with card', replace: 'Pay with Apple Pay' }] });
 ok(r.err && /appears 2 times/.test(r.text), 'update_spec refuses an ambiguous find');

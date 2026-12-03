@@ -2,7 +2,7 @@
 // comment threads, file thumbnails, paste/drop handling.
 
 import { html, useCallback, useEffect, useMemo, useRef, useState } from 'preact';
-import { del, imageFilesFrom, patch, post, uploadFile } from './api.js';
+import { del, imageFilesFrom, patch, post, uploadFile, filePath, fileUrl } from './api.js';
 import {
   STATUSES, ago, bytes, fullDate, initials, kindOf, plural, priorityLabel, shortDate, statusLabel,
 } from './format.js';
@@ -102,7 +102,7 @@ export function Markdown({ src, class: cls = '', onImage, onToggleTask, empty, d
       ref.current.querySelectorAll('img[src^="/api/files/"]').forEach((img) => {
         img.classList.add('clickable');
         img.title = 'Open and mark up';
-        img.onclick = () => onImage(Number(img.getAttribute('src').split('/')[3]));
+        img.onclick = () => onImage(Number(img.getAttribute('src').split(/[/?]/)[3]));
       });
     }
     if (onToggleTask) {
@@ -276,21 +276,21 @@ export function FileThumb({ file, onOpen, notes = false, onRemove }) {
   const pins = isImg ? pinsOf(file) : [];
   if (String(file.content_type).startsWith('video/')) {
     return html`<figure class="thumb video">
-      <video src=${`/api/files/${file.id}/raw`} controls preload="metadata" playsinline></video>
+      <video src=${fileUrl(file, 'raw')} controls preload="metadata" playsinline></video>
       ${onRemove && html`<button type="button" class="thumb-x icon-btn" title="Remove" onClick=${() => onRemove(file)}><${Icon} name="x" size=${14} /></button>`}
       <figcaption><span class="file-name" title=${file.name}>${file.name}</span></figcaption>
     </figure>`;
   }
   if (!isImg) {
-    return html`<span class="thumb file"><a class="file-chip" href=${`/api/files/${file.id}/raw`} target="_blank" rel="noopener">
+    return html`<span class="thumb file"><a class="file-chip" href=${fileUrl(file, 'raw')} target="_blank" rel="noopener">
       <${Icon} name=${/pdf/.test(file.content_type) ? 'file-text' : 'paperclip'} size=${14} /><span class="file-name">${file.name}</span><span class="muted">${bytes(file.size)}</span></a>
-      <a class="icon-btn" href=${`/api/files/${file.id}/download`} title="Download" download><${Icon} name="download" size=${14} /></a>
+      <a class="icon-btn" href=${fileUrl(file, 'download')} title="Download" download><${Icon} name="download" size=${14} /></a>
       ${onRemove && html`<button type="button" class="icon-btn" title="Remove" onClick=${() => onRemove(file)}><${Icon} name="x" size=${14} /></button>`}</span>`;
   }
   return html`<figure class="thumb">
     <button type="button" class="thumb-frame" onClick=${() => onOpen?.(file)} title="Open and mark up">
       <span class="thumb-clip"><span class="thumb-img">
-        <img src=${`/api/files/${file.id}/thumb?t=${file.has_thumb}`} alt=${file.name} loading="lazy" />
+        <img src=${`${fileUrl(file, 'thumb')}&t=${file.has_thumb}`} alt=${file.name} loading="lazy" />
         <${Overlay} file=${file} />
       </span></span>
     </button>
@@ -482,7 +482,7 @@ function ComposerBox({ parentType, parentId, status, onPosted, placeholder = 'Wr
   };
   const removeFile = async (f) => {
     setFiles((fs) => fs.filter((x) => x.id !== f.id));
-    del(`/files/${f.id}`).catch(() => {});
+    del(filePath(f)).catch(() => {});
   };
   const submit = async () => {
     if (busy || uploading) return;

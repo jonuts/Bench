@@ -2,7 +2,7 @@
 // the GitHub webhook, and importing tickets.
 
 import { rateLimit } from '../auth.js';
-import { logActivity, wsKey } from '../db.js';
+import { byNumber, logActivity, wsKey } from '../db.js';
 import { hmacHex, sameString } from '../hooks.js';
 import { NOTIFY_DEFAULTS, notifyPrefs, sendPushTo, vapidKeys } from '../notify.js';
 import {
@@ -22,7 +22,9 @@ export default function (route) {
     const limit = Math.min(100, id(c.url.searchParams.get('limit')) || 50);
     const items = await all(db,
       `SELECT n.*, w.name AS workspace_name, u.name AS actor_name,
-          CASE WHEN n.target_type = 'ticket' THEN (SELECT t.number FROM tickets t WHERE t.id = n.target_id) END AS number
+          CASE WHEN n.target_type = 'ticket' THEN (SELECT t.number FROM tickets t WHERE t.id = n.target_id) END AS number,
+          CASE n.target_type WHEN 'spec' THEN (SELECT s.number FROM specs s WHERE s.id = n.target_id)
+            WHEN 'demo' THEN (SELECT d.number FROM demos d WHERE d.id = n.target_id) END AS target_number
          FROM notifications n
          JOIN workspace_members m ON m.workspace_id = n.workspace_id AND m.user_id = n.user_id
          JOIN workspaces w ON w.id = n.workspace_id
@@ -145,7 +147,7 @@ export default function (route) {
 
   // ---------- outgoing webhooks ----------
   route('GET', '/api/webhooks', async (c) => json({
-    webhooks: await all(c.env.DB, `SELECT id, url, secret, created_at, last_status, last_at FROM webhooks WHERE workspace_id = ? ORDER BY id`, c.ws.id),
+    webhooks: await all(c.env.DB, `SELECT id, number, url, secret, created_at, last_status, last_at FROM webhooks WHERE workspace_id = ? ORDER BY id`, c.ws.id),
   }));
 
   route('POST', '/api/webhooks', async (c) => {
@@ -160,7 +162,8 @@ export default function (route) {
   }, { sessionOnly: true });
 
   route('DELETE', '/api/webhooks/:id', async (c) => {
-    await run(c.env.DB, `DELETE FROM webhooks WHERE id = ? AND workspace_id = ?`, id(c.params.id), c.ws.id);
+    if (c.wrongWs) await byNumber(c, 'webhooks', id(c.params.id));
+    await run(c.env.DB, `DELETE FROM webhooks WHERE number = ? AND workspace_id = ?`, id(c.params.id), c.ws.id);
     return json({ ok: true });
   }, { sessionOnly: true });
 
@@ -363,7 +366,7 @@ async function importData(c, data) {
     const row = await first(db,
       `INSERT INTO specs (workspace_id, title, body, status, version, archived_at, created_by, updated_by, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-      ws.id, str(s.title, 200) || 'Spec', String(s.body || ''), ['draft', 'review', 'agreed', 'shipped'].includes(s.status) ? s.status : 'draft',
+      ws.id, str(s.title, 200) || 'Spec', noEmbeds(s.body), ['draft', 'review', 'agreed', 'shipped'].includes(s.status) ? s.status : 'draft',
       Number(s.version) || 1, s.archived_at || null, person(s.created_by, c.user.id), person(s.updated_by, c.user.id), s.created_at || t0, s.updated_at || t0);
     specMap.set(s.id, row.id);
     counts.specs++;
@@ -372,12 +375,12 @@ async function importData(c, data) {
   for (let i = 0; i < versions.length; i += 50) {
     await db.batch(versions.slice(i, i + 50).map((v) => db.prepare(
       `INSERT INTO spec_versions (spec_id, version, title, body, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-      .bind(specMap.get(v.spec_id), Number(v.version) || 1, String(v.title || ''), String(v.body || ''), person(v.user_id), v.created_at || t0)));
+      .bind(specMap.get(v.spec_id), Number(v.version) || 1, String(v.title || ''), noEmbeds(v.body), person(v.user_id), v.created_at || t0)));
   }
   for (const s of list('specs')) {
     if (!versions.some((v) => v.spec_id === s.id)) {
       await run(db, `INSERT INTO spec_versions (spec_id, version, title, body, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-        specMap.get(s.id), Number(s.version) || 1, str(s.title, 200) || 'Spec', String(s.body || ''), c.user.id, t0);
+        specMap.get(s.id), Number(s.version) || 1, str(s.title, 200) || 'Spec', noEmbeds(s.body), c.user.id, t0);
     }
   }
   const demoMap = new Map();
@@ -411,7 +414,7 @@ async function importData(c, data) {
       `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, assignee_id, milestone_id, spec_id, tags, due_date, page_url,
          position, repeat, created_by, updated_by, created_at, updated_at, closed_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-      ws.id, number, str(t.title, 200) || 'Untitled', String(t.body ?? t.description ?? '').slice(0, 50000),
+      ws.id, number, str(t.title, 200) || 'Untitled', noEmbeds(t.body ?? t.description).slice(0, 50000),
       KINDS.includes(t.kind) ? t.kind : 'task', status, PRIORITIES.includes(t.priority) ? t.priority : 'normal',
       assignee, msMap.get(t.milestone_id) ?? null, specMap.get(t.spec_id) ?? null, normalizeTags(t.tags), safeDate(t.due_date),
       str(t.page_url, 1000), Number.isFinite(Number(t.position)) ? Number(t.position) : pos++, '',
@@ -429,7 +432,7 @@ async function importData(c, data) {
   for (let i = 0; i < comments.length; i += 50) {
     await db.batch(comments.slice(i, i + 50).map((cm) => db.prepare(
       `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at, edited_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .bind(cm.parent_type, parentMap[cm.parent_type].get(cm.parent_id), person(cm.user_id), String(cm.body || ''),
+      .bind(cm.parent_type, parentMap[cm.parent_type].get(cm.parent_id), person(cm.user_id), noEmbeds(cm.body),
         cm.changes || null, cm.created_at || t0, cm.edited_at || null)));
     counts.comments += Math.min(50, comments.length - i);
   }
@@ -441,8 +444,20 @@ async function importData(c, data) {
     }
   }
   const haveViews = new Set((await all(db, `SELECT query FROM views WHERE workspace_id = ?`, ws.id)).map((v) => v.query));
+  const renumber = async (query, key, table, items, map) => {
+    let out = query;
+    for (const m of [...query.matchAll(new RegExp(`((?:^|\\s)-?(?:${key}):"?)(\\d+)`, 'gi'))]) {
+      const src = items.find((x) => Number(x.number ?? x.id) === Number(m[2]));
+      const hit = src && map.has(src.id) && await first(db, `SELECT number FROM ${table} WHERE id = ?`, map.get(src.id));
+      if (hit) out = out.replace(m[0], () => m[1] + hit.number);
+    }
+    return out;
+  };
   for (const v of list('views')) {
-    if (!v.query || haveViews.has(v.query)) continue;
+    if (!v.query) continue;
+    v.query = await renumber(String(v.query), 'spec', 'specs', list('specs'), specMap);
+    v.query = await renumber(v.query, 'milestone|ms', 'milestones', list('milestones'), msMap);
+    if (haveViews.has(v.query)) continue;
     await run(db, `INSERT INTO views (workspace_id, name, query, position, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
       ws.id, str(v.name, 60) || 'View', str(v.query, 500), Number(v.position) || 99, c.user.id, t0);
     counts.views++;
@@ -459,6 +474,10 @@ async function importData(c, data) {
   await run(db, `INSERT OR REPLACE INTO ticket_reads (user_id, ticket_id, read_at) SELECT ?, id, ? FROM tickets WHERE workspace_id = ?`, c.user.id, now(), ws.id);
   await logActivity(c, { verb: 'imported', type: 'workspace', targetId: ws.id, title: ws.name, data: counts });
   return { ok: true, counts };
+}
+
+function noEmbeds(v) {
+  return String(v ?? '').replace(/(\/api\/files\/)\d+/g, '$10');
 }
 
 function safeDate(v) {

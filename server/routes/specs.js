@@ -3,13 +3,12 @@
 // When everyone has signed the current version the spec becomes "Agreed";
 // editing it afterwards sends it back to "Review".
 
-import { getMembers, logActivity, own } from '../db.js';
+import { byNumber, getMembers, logActivity } from '../db.js';
 import { HttpError, SPEC_STATUSES, all, bad, first, forbidden, has, id, json, notFound, now, oneOf, readJson, run, str } from '../util.js';
 import { filesFor } from './files.js';
 
-async function getSpec(c, specId) {
-  return own(c, await first(c.env.DB, `SELECT * FROM specs WHERE id = ?`, specId), 'That spec');
-}
+const getSpec = (c, number) => byNumber(c, 'specs', number, 'That spec');
+const specById = (c, specId) => first(c.env.DB, `SELECT * FROM specs WHERE id = ?`, specId);
 
 // A spec linked from a demo has to be in the same workspace.
 async function specHere(c, specId) {
@@ -35,16 +34,15 @@ async function maybeAgree(c, spec) {
   return false;
 }
 
-async function getDemo(c, demoId) {
-  return own(c, await first(c.env.DB, `SELECT * FROM demos WHERE id = ?`, demoId), 'That demo');
-}
+const getDemo = (c, number) => byNumber(c, 'demos', number, 'That demo');
+const demoById = (c, demoId) => first(c.env.DB, `SELECT * FROM demos WHERE id = ?`, demoId);
 
 export default function (route) {
   // ---------- Specs ----------
   route('GET', '/api/specs', async (c) => {
     const db = c.env.DB;
     const [specs, signoffs] = await Promise.all([
-      all(db, `SELECT s.id, s.title, s.status, s.version, s.created_by, s.updated_by, s.created_at, s.updated_at, s.archived_at,
+      all(db, `SELECT s.id, s.number, s.workspace_id, s.title, s.status, s.version, s.created_by, s.updated_by, s.created_at, s.updated_at, s.archived_at,
           (SELECT COUNT(*) FROM tickets t WHERE t.spec_id = s.id) AS ticket_total,
           (SELECT COUNT(*) FROM tickets t WHERE t.spec_id = s.id AND t.status IN ('done','wontdo')) AS ticket_closed,
           (SELECT COUNT(*) FROM demos d WHERE d.spec_id = s.id) AS demo_count,
@@ -69,7 +67,7 @@ export default function (route) {
     await run(db, `INSERT INTO spec_versions (spec_id, version, title, body, user_id, created_at) VALUES (?, 1, ?, ?, ?, ?)`,
       row.id, title, body, c.user.id, t);
     await logActivity(c, { verb: 'created', type: 'spec', targetId: row.id, title });
-    return json({ spec: await getSpec(c, row.id) });
+    return json({ spec: await specById(c, row.id) });
   });
 
   route('GET', '/api/specs/:id', async (c) => {
@@ -80,7 +78,7 @@ export default function (route) {
       all(db, `SELECT id, version, title, user_id, created_at FROM spec_versions WHERE spec_id = ? ORDER BY version DESC`, spec.id),
       all(db, `SELECT id, number, title, status, kind, priority, assignee_id, spec_ref, updated_at FROM tickets WHERE spec_id = ?
                ORDER BY CASE WHEN status IN ('done','wontdo') THEN 1 ELSE 0 END, position`, spec.id),
-      all(db, `SELECT id, title, device, updated_by, updated_at FROM demos WHERE spec_id = ? ORDER BY updated_at DESC`, spec.id),
+      all(db, `SELECT id, number, title, device, updated_by, updated_at FROM demos WHERE spec_id = ? ORDER BY updated_at DESC`, spec.id),
       all(db, `SELECT * FROM comments WHERE parent_type = 'spec' AND parent_id = ? ORDER BY id`, spec.id),
       filesFor(db, 'spec', spec.id),
     ]);
@@ -88,8 +86,8 @@ export default function (route) {
   });
 
   route('GET', '/api/specs/:id/versions/:version', async (c) => {
-    await getSpec(c, id(c.params.id));
-    const v = await first(c.env.DB, `SELECT * FROM spec_versions WHERE spec_id = ? AND version = ?`, id(c.params.id), id(c.params.version));
+    const spec = await getSpec(c, id(c.params.id));
+    const v = await first(c.env.DB, `SELECT * FROM spec_versions WHERE spec_id = ? AND version = ?`, spec.id, id(c.params.version));
     if (!v) throw notFound('Version not found');
     return json({ version: v });
   });
@@ -129,13 +127,13 @@ export default function (route) {
     }
     if (has(b, 'status')) {
       const status = newStatus;
-      const current = (await getSpec(c, spec.id)).status;
+      const current = (await specById(c, spec.id)).status;
       if (status !== current) {
         await run(db, `UPDATE specs SET status = ?, updated_at = ?, updated_by = ? WHERE id = ?`, status, now(), c.user.id, spec.id);
         await logActivity(c, { verb: 'status', type: 'spec', targetId: spec.id, title, data: { from: current, to: status } });
       }
     }
-    return json({ spec: await getSpec(c, spec.id) });
+    return json({ spec: await specById(c, spec.id) });
   });
 
   route('POST', '/api/specs/:id/signoff', async (c) => {
@@ -150,7 +148,7 @@ export default function (route) {
       spec.id, c.user.id, spec.version, now());
     const agreed = await maybeAgree(c, spec);
     await logActivity(c, { verb: 'signed', type: 'spec', targetId: spec.id, title: spec.title, data: { version: spec.version, agreed } });
-    return json({ spec: await getSpec(c, spec.id) });
+    return json({ spec: await specById(c, spec.id) });
   });
 
   route('DELETE', '/api/specs/:id/signoff', async (c) => {
@@ -160,7 +158,7 @@ export default function (route) {
     await run(db, `DELETE FROM signoffs WHERE spec_id = ? AND user_id = ?`, spec.id, c.user.id);
     if (spec.status === 'agreed') await run(db, `UPDATE specs SET status = 'review' WHERE id = ?`, spec.id);
     await logActivity(c, { verb: 'unsigned', type: 'spec', targetId: spec.id, title: spec.title });
-    return json({ spec: await getSpec(c, spec.id) });
+    return json({ spec: await specById(c, spec.id) });
   });
 
   route('DELETE', '/api/specs/:id', async (c) => {
@@ -175,14 +173,14 @@ export default function (route) {
       db.prepare(`DELETE FROM spec_versions WHERE spec_id = ?`).bind(spec.id),
       db.prepare(`DELETE FROM specs WHERE id = ?`).bind(spec.id),
     ]);
-    await logActivity(c, { verb: 'deleted', type: 'spec', targetId: spec.id, title: spec.title });
+    await logActivity(c, { verb: 'deleted', type: 'spec', targetId: spec.id, title: spec.title, data: { target_number: spec.number } });
     return json({ ok: true });
   });
 
   // ---------- Demos ----------
   route('GET', '/api/demos', async (c) => json({
     demos: await all(c.env.DB,
-      `SELECT d.id, d.title, d.spec_id, d.device, d.version, d.created_by, d.updated_by, d.created_at, d.updated_at, d.archived_at,
+      `SELECT d.id, d.number, d.workspace_id, d.title, d.spec_id, d.device, d.version, d.created_by, d.updated_by, d.created_at, d.updated_at, d.archived_at,
               s.title AS spec_title, LENGTH(d.html) AS size,
               (SELECT COUNT(*) FROM comments c WHERE c.parent_type = 'demo' AND c.parent_id = d.id) AS comment_count
          FROM demos d LEFT JOIN specs s ON s.id = d.spec_id WHERE d.workspace_id = ? ORDER BY d.updated_at DESC`, c.ws.id),
@@ -201,7 +199,7 @@ export default function (route) {
       `INSERT INTO demos (workspace_id, title, html, spec_id, device, created_by, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       c.ws.id, title, html, specId, device, c.user.id, c.user.id, t, t);
     await logActivity(c, { verb: 'created', type: 'demo', targetId: row.id, title });
-    return json({ demo: await getDemo(c, row.id) });
+    return json({ demo: await demoById(c, row.id) });
   });
 
   route('GET', '/api/demos/:id', async (c) => {
@@ -245,7 +243,7 @@ export default function (route) {
         await logActivity(c, { verb: 'edited', type: 'demo', targetId: demo.id, title: b.title || demo.title, replaceWithinMin: 30 });
       }
     }
-    return json({ demo: await getDemo(c, demo.id) });
+    return json({ demo: await demoById(c, demo.id) });
   });
 
   route('POST', '/api/demos/:id/duplicate', async (c) => {
@@ -257,7 +255,7 @@ export default function (route) {
       `INSERT INTO demos (workspace_id, title, html, spec_id, device, created_by, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       c.ws.id, title, d.html, d.spec_id, d.device, c.user.id, c.user.id, t, t);
     await logActivity(c, { verb: 'created', type: 'demo', targetId: row.id, title });
-    return json({ demo: await getDemo(c, row.id) });
+    return json({ demo: await demoById(c, row.id) });
   });
 
   // Full-screen view in its own tab. The sandbox header gives the page a

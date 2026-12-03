@@ -231,7 +231,82 @@ const V10 = [
     count INTEGER NOT NULL DEFAULT 1, first_at TEXT NOT NULL, last_at TEXT NOT NULL, alerted_at TEXT)`,
 ];
 
-const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10];
+// V11: everything people see inside a workspace counts from 1 there, as tickets
+// already do. `id` stays the internal key; `number` is what URLs, searches and
+// the connector use. Workspace 1 keeps the numbers it had (so its links still
+// work); other workspaces are renumbered in order. Triggers hand out numbers
+// from a counter, so a deleted number is never given to something else.
+export const NUMBERED = ['milestones', 'specs', 'demos', 'files', 'views', 'templates', 'webhooks'];
+const bump = (t) => `
+  INSERT INTO counters (workspace_id, kind, last) VALUES (NEW.workspace_id, '${t}', 1)
+    ON CONFLICT (workspace_id, kind) DO UPDATE SET last = last + 1;
+  UPDATE ${t} SET number = (SELECT last FROM counters WHERE workspace_id = NEW.workspace_id AND kind = '${t}') WHERE id = NEW.id;`;
+const V11 = [
+  `CREATE TABLE IF NOT EXISTS counters (workspace_id INTEGER NOT NULL, kind TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (workspace_id, kind))`,
+  ...NUMBERED.flatMap((t) => [
+    `ALTER TABLE ${t} ADD COLUMN number INTEGER NOT NULL DEFAULT 0`,
+    `UPDATE ${t} SET number = CASE WHEN workspace_id = 1 THEN id
+       ELSE (SELECT COUNT(*) FROM ${t} x WHERE x.workspace_id = ${t}.workspace_id AND x.id <= ${t}.id) END`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${t}_number ON ${t}(workspace_id, number)`,
+    `INSERT INTO counters (workspace_id, kind, last) SELECT workspace_id, '${t}', MAX(number) FROM ${t} GROUP BY workspace_id`,
+    // Workspace 1 numbers were ids, so don't reuse ids of things deleted before now.
+    `INSERT INTO counters (workspace_id, kind, last) SELECT 1, '${t}', seq FROM sqlite_sequence WHERE name = '${t}'
+       ON CONFLICT (workspace_id, kind) DO UPDATE SET last = MAX(last, excluded.last)`,
+    `CREATE TRIGGER IF NOT EXISTS ${t}_number_new AFTER INSERT ON ${t} WHEN NEW.number = 0 BEGIN ${bump(t)} END`,
+    // Moving to another workspace: set number = 0 along with workspace_id.
+    `CREATE TRIGGER IF NOT EXISTS ${t}_number_moved AFTER UPDATE OF workspace_id ON ${t} WHEN NEW.number = 0 BEGIN ${bump(t)} END`,
+  ]),
+];
+
+// Saved searches and text written before V11 point at ids. Outside workspace 1
+// those differ from the new numbers, so rewrite them in the same step.
+async function renumberReferences(db) {
+  const maps = {};
+  for (const t of ['milestones', 'specs', 'demos', 'files']) {
+    const rows = await all(db, `SELECT id, workspace_id FROM ${t} ORDER BY id`);
+    const count = new Map();
+    maps[t] = new Map();
+    for (const r of rows) {
+      const n = (count.get(r.workspace_id) || 0) + 1;
+      count.set(r.workspace_id, n);
+      maps[t].set(r.id, { ws: r.workspace_id, number: r.workspace_id === 1 ? r.id : n });
+    }
+  }
+  // Only references to something in the same workspace are rewritten.
+  const swap = (table, ws) => (whole, before, num) => {
+    const hit = maps[table].get(Number(num));
+    return hit && hit.ws === ws ? before + hit.number : whole;
+  };
+  const text = (s, ws) => String(s)
+    .replace(/(\/api\/files\/)(\d+)/g, swap('files', ws))
+    .replace(/(\/api\/demos\/)(\d+)/g, swap('demos', ws))
+    .replace(/(#\/specs\/)(\d+)/g, swap('specs', ws))
+    .replace(/(#\/demos\/)(\d+)/g, swap('demos', ws));
+  const out = [];
+  const rewrite = async (table, column, sql, fn) => {
+    for (const r of await all(db, sql)) {
+      const next = fn(r.value, r.ws);
+      if (next !== r.value) out.push(stmt(db, `UPDATE ${table} SET ${column} = ? WHERE id = ?`, next, r.id));
+    }
+  };
+  const has = (col) => `(${col} LIKE '%/api/%' OR ${col} LIKE '%#/%')`;
+  for (const [table, column] of [['tickets', 'body'], ['specs', 'body'], ['milestones', 'goals']]) {
+    await rewrite(table, column, `SELECT id, workspace_id AS ws, ${column} AS value FROM ${table} WHERE workspace_id != 1 AND ${has(column)}`, text);
+  }
+  await rewrite('spec_versions', 'body', `SELECT v.id, s.workspace_id AS ws, v.body AS value FROM spec_versions v JOIN specs s ON s.id = v.spec_id
+    WHERE s.workspace_id != 1 AND ${has('v.body')}`, text);
+  for (const [type, table] of [['ticket', 'tickets'], ['spec', 'specs'], ['demo', 'demos']]) {
+    await rewrite('comments', 'body', `SELECT c.id, p.workspace_id AS ws, c.body AS value FROM comments c JOIN ${table} p ON p.id = c.parent_id
+      WHERE c.parent_type = '${type}' AND p.workspace_id != 1 AND ${has('c.body')}`, text);
+  }
+  await rewrite('views', 'query', `SELECT id, workspace_id AS ws, query AS value FROM views WHERE workspace_id != 1`, (q, ws) => q
+    .replace(/((?:^|\s)-?spec:"?)(\d+)/gi, swap('specs', ws))
+    .replace(/((?:^|\s)-?(?:milestone|ms):"?)(\d+)/gi, swap('milestones', ws)));
+  return out;
+}
+const AFTER = { 11: renumberReferences };
+
+const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11];
 
 let ready = false;
 
@@ -245,7 +320,9 @@ export async function ensureSchema(db) {
     version = 0; // meta table doesn't exist yet
   }
   for (let v = version; v < MIGRATIONS.length; v++) {
-    const statements = MIGRATIONS[v].map((sql) => db.prepare(sql));
+    // Work out data rewrites first (they read the old rows), then apply with the schema change.
+    const rewrites = AFTER[v + 1] ? await AFTER[v + 1](db) : [];
+    const statements = MIGRATIONS[v].map((sql) => db.prepare(sql)).concat(rewrites);
     statements.push(
       db.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)`).bind(String(v + 1)),
     );
@@ -271,7 +348,10 @@ export async function getMemberships(db, userId) {
 // Load the signed-in person's workspaces and pick the current one.
 export async function useMemberships(c, preferId) {
   c.memberships = c.user ? await getMemberships(c.env.DB, c.user.id) : [];
-  c.ws = c.memberships.find((w) => w.id === Number(preferId)) || c.memberships[0] || null;
+  const wanted = c.memberships.find((w) => w.id === Number(preferId));
+  // Asking for a workspace you're not in must not land on the same number in another one.
+  c.wrongWs = Boolean(preferId) && !wanted;
+  c.ws = wanted || c.memberships[0] || null;
 }
 
 // Anything fetched by id may live in any workspace you belong to (links,
@@ -280,6 +360,13 @@ export function own(c, row, what = 'That') {
   const ws = row && c.memberships.find((w) => w.id === row.workspace_id);
   if (!ws) throw new HttpError(404, `${what} doesn’t exist (it may have been deleted)`);
   c.ws = ws;
+  return row;
+}
+
+// A spec, demo, milestone or file by its number in the current workspace.
+export async function byNumber(c, table, number, what = 'That') {
+  const row = c.ws && !c.wrongWs && await first(c.env.DB, `SELECT * FROM ${table} WHERE workspace_id = ? AND number = ?`, c.ws.id, number);
+  if (!row) throw new HttpError(404, `${what} doesn’t exist in this workspace (it may have been deleted)`);
   return row;
 }
 

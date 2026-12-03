@@ -117,13 +117,17 @@ export async function uploadFile(file, { parent_type, parent_id, silent } = {}) 
   return (await api('/files', { method: 'POST', body: fd })).file;
 }
 
+// A file's address: its number plus its workspace, so images load from any page.
+export const fileUrl = (file, variant) => `/api/files/${file.number}/${variant}?ws=${file.workspace_id}`;
+export const filePath = (file, rest = '') => `/files/${file.number}${rest}?ws=${file.workspace_id}`;
+
 // After a server-side page capture, make the thumbnail here.
 export async function makeThumbFor(file) {
   try {
-    const blob = await (await fetch(`/api/files/${file.id}/raw`)).blob();
+    const blob = await (await fetch(fileUrl(file, 'raw'))).blob();
     const info = await imageInfo(new File([blob], file.name, { type: blob.type || 'image/png' }));
     if (info?.thumb) {
-      return (await api(`/files/${file.id}/thumb`, { method: 'PUT', body: info.thumb, headers: { 'content-type': 'image/jpeg' } })).file;
+      return (await api(filePath(file, '/thumb'), { method: 'PUT', body: info.thumb, headers: { 'content-type': 'image/jpeg' } })).file;
     }
   } catch { /* thumbnails are optional */ }
   return file;

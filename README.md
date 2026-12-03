@@ -317,6 +317,13 @@ curl -H "$T" "$B/mywork"                                             # your open
 Useful endpoints: `GET/POST /tickets`, `GET/PATCH/DELETE /tickets/:number`,
 `POST /tickets/:number/links`, `POST /tickets/:number/move`, `POST /tickets/bulk`,
 `POST /comments`, `GET /milestones`, `GET /specs`, `GET /inbox`, `GET /export`, `POST /import`.
+
+Everything that belongs to a workspace is numbered from 1 in that workspace: tickets, specs,
+milestones, demos, files, saved views, templates and webhooks. Paths such as `/specs/:number`,
+`/files/:number` and `/views/:number` take that number, so give `?ws=` (it wins over the
+`x-bench-workspace` header). Responses also carry an internal `id`: use it where a body refers to
+another object (`spec_id`, `milestone_id`, `file_ids`, a comment’s or upload’s `parent_id`).
+Numbers of deleted specs, milestones and the like are not reused.
 Ticket fields: `title, body, kind, status, priority, assignee_id, milestone_id, spec_id, tags,
 due_date, page_url, repeat, parent_number`.
 
@@ -341,7 +348,7 @@ Settings → Import adds to the current workspace (nothing is replaced):
 
 - a **Bench backup** (`.json` from Download backup): tickets, comments, subtasks, links,
   milestones, specs with revisions, demos, views and templates. Ticket numbers are kept when
-  the workspace is empty. Images aren’t in backups.
+  the workspace is empty; other objects get new numbers. Images aren’t in backups.
 - a **CSV** with a `title` column, plus any of `description`, `status`, `type`, `priority`,
   `assignee` (email or name), `tags`, `due`, `url`. Exports from Trello, Asana, Jira,
   Linear and spreadsheets mostly work as they are.

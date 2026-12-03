@@ -28,8 +28,8 @@ const evil = [
   { t: 'script', x: 1 },
   { t: 'rect', x: 'NaN-not', y: 1, w: 5, h: 5, sw: 2, c: '#ffffff', evil: '<svg onload=alert(1)>' },
 ];
-await call('PATCH', `/files/${file.id}`, { annotations: evil }, ws);
-const back = (await call('GET', `/files/${file.id}`, undefined, ws)).data.file;
+await call('PATCH', `/files/${file.number}`, { annotations: evil }, ws);
+const back = (await call('GET', `/files/${file.number}`, undefined, ws)).data.file;
 const saved = JSON.parse(back.annotations);
 const raw = back.annotations;
 ok(!/onerror|onload|<script|<svg|<img/i.test(raw.replace(/"text":"[^"]*"/, '').replace(/"note":"[^"]*"/, '')), 'no markup in anything but text and note fields');
@@ -40,8 +40,8 @@ ok(pinN === undefined || typeof pinN === 'number', 'pin number is a number (or d
 ok(!('evil' in saved.find((s) => s.t === 'rect')) && !('x' in saved.find((s) => s.t === 'rect')), 'unknown fields and non-numbers are dropped');
 ok(saved.find((s) => s.t === 'pen').pts.every((p) => p.length === 2 && p.every(Number.isFinite)), 'pen points are number pairs');
 const good = [{ t: 'pin', x: 10.5, y: 20, r: 13, n: 1, note: 'Fix <this>', c: '#e8590c' }];
-await call('PATCH', `/files/${file.id}`, { annotations: good }, ws);
-const again = JSON.parse((await call('GET', `/files/${file.id}`, undefined, ws)).data.file.annotations);
+await call('PATCH', `/files/${file.number}`, { annotations: good }, ws);
+const again = JSON.parse((await call('GET', `/files/${file.number}`, undefined, ws)).data.file.annotations);
 const sorted = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort()));
 ok(again.length === 1 && sorted(again[0]) === sorted(good[0]), 'normal markup is saved unchanged');
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');

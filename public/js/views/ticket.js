@@ -1,7 +1,7 @@
 // One ticket (detail page) and the full "New ticket" form.
 
 import { html, useEffect, useRef, useState } from 'preact';
-import { del, get, makeThumbFor, patch, post } from '../api.js';
+import { del, get, makeThumbFor, patch, post, filePath } from '../api.js';
 import { KINDS, PRIORITIES, STATUSES, dueInfo, isClosed, kindOf, plural, shortDate } from '../format.js';
 import {
   getState, go, me, pref, refreshTemplates, refreshViews, setPref, setState, settings, switchWorkspace, ticketsUrl, useStore, workspace,
@@ -308,12 +308,15 @@ function MoreMenu({ t, onRemove }) {
   </span>`;
 }
 
+// Addresses name specs and milestones by number; form fields hold their ids.
+const idFor = (list, number) => String(list.find((x) => String(x.number) === String(number))?.id || '');
+
 // The spec line a ticket was made from. On a new ticket it warns gently when
 // the spec isn't signed off yet; on a ticket it says if the line has changed.
 function SpecSource({ spec, text, changed, fresh }) {
   const title = spec?.title || 'the spec';
   return html`<aside class="spec-source">
-    <p class="small"><${Icon} name="file-text" size=${13} /> From ${spec ? html`<a href=${'#/specs/' + spec.id}>${title}</a>` : title}
+    <p class="small"><${Icon} name="file-text" size=${13} /> From ${spec ? html`<a href=${'#/specs/' + spec.number}>${title}</a>` : title}
       ${changed ? html` <span class="chip small" title="The spec has been edited since this ticket was made">spec text changed</span>` : null}</p>
     <blockquote dir="auto">${text}</blockquote>
     ${fresh && spec && spec.status !== 'agreed' && spec.status !== 'shipped'
@@ -328,7 +331,7 @@ export function TicketPage({ id }) {
 
   const removeFile = async (f, close) => {
     if (!confirm('Delete this screen? Its markup goes with it, and it disappears from this ticket. This can’t be undone.')) return;
-    await del(`/files/${f.id}`);
+    await del(filePath(f));
     close();
     reload();
   };
@@ -436,7 +439,7 @@ export function TicketPage({ id }) {
           <header class="block-head">
             <h2>Screens & files</h2>
             <span class="grow"></span>
-            <${CaptureButton} url=${t.page_url} onCaptured=${async (f) => { await patch(`/files/${f.id}`, { parent_type: 'ticket', parent_id: t.id }); reload(); }} />
+            <${CaptureButton} url=${t.page_url} onCaptured=${async (f) => { await patch(filePath(f), { parent_type: 'ticket', parent_id: t.id }); reload(); }} />
             <button class="btn ghost small" onClick=${() => pickRef.current.click()}><${Icon} name="upload" size=${14} /> Add</button>
             <input ref=${pickRef} type="file" multiple hidden onChange=${(e) => { addScreens([...e.target.files]); e.target.value = ''; }} />
           </header>
@@ -493,7 +496,7 @@ export function TicketPage({ id }) {
           <select class="prop-select" value=${t.spec_id || ''} onChange=${(e) => update({ spec_id: e.target.value ? Number(e.target.value) : null })}>
             <${SpecOptions} current=${t.spec_id} />
           </select>
-          ${spec && html`<a class="link-btn small" href=${'#/specs/' + spec.id}>Open spec</a>`}
+          ${spec && html`<a class="link-btn small" href=${'#/specs/' + spec.number}>Open spec</a>`}
         <//>
         <${Prop} label="Due">
           <input class="prop-input" type="date" value=${t.due_date || ''} onChange=${(e) => update({ due_date: e.target.value || null })} />
@@ -542,14 +545,18 @@ export function NewTicketPage({ route }) {
     status: q.get('status') || 'new',
     priority: 'normal',
     assignee_id: '',
-    milestone_id: q.get('milestone') || '',
-    spec_id: q.get('spec') || '',
+    milestone_id: idFor(st.milestones, q.get('milestone')),
+    spec_id: idFor(st.specs, q.get('spec')),
     tags: q.get('tags') || '',
     due_date: q.get('due') || '',
     repeat: '',
     parent_number: q.get('parent') || '',
   });
   const [f, setF] = useState(blank);
+  // Opened straight from a link, the lists may arrive after the form does.
+  useEffect(() => {
+    setF((x) => ({ ...x, milestone_id: x.milestone_id || idFor(st.milestones, q.get('milestone')), spec_id: x.spec_id || idFor(st.specs, q.get('spec')) }));
+  }, [st.milestones, st.specs]);
   const [files, setFiles] = useState([]);
   const [uploading, setUploading] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -588,7 +595,7 @@ export function NewTicketPage({ route }) {
         assignee_id: f.assignee_id ? Number(f.assignee_id) : null,
         milestone_id: f.milestone_id ? Number(f.milestone_id) : null,
         spec_id: f.spec_id ? Number(f.spec_id) : null,
-        spec_ref: f.spec_id && String(f.spec_id) === String(q.get('spec')) ? f.spec_ref : '',
+        spec_ref: f.spec_id && String(f.spec_id) === idFor(st.specs, q.get('spec')) ? f.spec_ref : '',
         due_date: f.due_date || null,
         parent_number: f.parent_number ? Number(String(f.parent_number).replace('#', '')) : null,
         file_ids: files.map((x) => x.id),
@@ -648,7 +655,7 @@ export function NewTicketPage({ route }) {
         <span class="field-label">Screens & files</span>
         ${files.length || uploading ? html`<div class="thumbs">
             ${files.map((x) => html`<${FileThumb} key=${x.id} file=${x} notes onOpen=${openMarkup}
-              onRemove=${(rm) => { setFiles((fs) => fs.filter((y) => y.id !== rm.id)); del(`/files/${rm.id}`).catch(() => {}); }} />`)}
+              onRemove=${(rm) => { setFiles((fs) => fs.filter((y) => y.id !== rm.id)); del(filePath(rm)).catch(() => {}); }} />`)}
             ${uploading > 0 && html`<div class="thumb uploading"><span>Uploading ${uploading}…</span></div>`}
             <button type="button" class="thumb add-more" onClick=${() => pickRef.current.click()}><${Icon} name="plus" size=${18} /><span>Add more</span></button>
           </div>

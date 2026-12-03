@@ -29,9 +29,9 @@ function commands() {
   ];
   for (const v of st.views) list.push({ id: 'v' + v.id, label: v.name, hint: v.query, icon: 'bookmark', run: () => go(ticketsUrl(v.query)) });
   for (const m of st.milestones.filter((x) => !x.archived_at && !x.completed_at)) {
-    list.push({ id: 'm' + m.id, label: m.title, hint: 'Milestone', icon: 'flag', run: () => go(ticketsUrl(`milestone:${m.id}`)) });
+    list.push({ id: 'm' + m.id, label: m.title, hint: 'Milestone', icon: 'flag', run: () => go(ticketsUrl(`milestone:${m.number}`)) });
   }
-  for (const s of st.specs.filter((x) => !x.archived_at)) list.push({ id: 's' + s.id, label: s.title, hint: 'Spec', icon: 'file-text', run: () => go(`/specs/${s.id}`) });
+  for (const s of st.specs.filter((x) => !x.archived_at)) list.push({ id: 's' + s.id, label: s.title, hint: 'Spec', icon: 'file-text', run: () => go(`/specs/${s.number}`) });
   for (const w of st.session?.workspaces || []) {
     if (w.id !== ws?.id) list.push({ id: 'w' + w.id, label: `Switch to ${w.name}`, icon: 'arrow-right-left', run: () => switchWorkspace(w.id) });
   }

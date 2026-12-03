@@ -101,8 +101,8 @@ export async function handle(request, env, ctx, opts = {}) {
     c.user = viaToken || (await getSessionUser(c));
     if (!found.isPublic && !c.user) throw new HttpError(401, 'Please sign in');
     // The app says which workspace it's looking at; we check you belong to it.
-    // (?ws= works too, for plain links and API calls.)
-    await useMemberships(c, request.headers.get('x-bench-workspace') || url.searchParams.get('ws'));
+    // (?ws= works too, for plain links, images and API calls, and wins.)
+    await useMemberships(c, url.searchParams.get('ws') || request.headers.get('x-bench-workspace'));
     if (c.user && !found.isPublic && !found.anyWs && !c.ws) throw new HttpError(403, 'You’re not in any workspace');
 
     const res = await found.handler(c);

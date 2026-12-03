@@ -59,7 +59,7 @@ export function SpecsPage() {
     try {
       const r = await post('/specs', { title: 'Untitled spec', body: SPEC_TEMPLATE });
       await refreshSpecs();
-      go(`/specs/${r.spec.id}?edit=1`);
+      go(`/specs/${r.spec.number}?edit=1`);
     } catch (e) { toast(e.message, 'error'); }
   };
   const [showArchived, setShowArchived] = useState(false);
@@ -79,7 +79,7 @@ export function SpecsPage() {
       <${Empty} title=${filter ? 'No specs match' : 'No specs yet'} icon="file-text">
         <p>${filter ? 'Try another word.' : 'Start one for the next feature you’re planning.'}</p><//>`
       : html`<div class="list">
-          ${list.map((s) => html`<a class=${'srow' + (s.status === 'shipped' ? ' closed' : '')} href=${'#/specs/' + s.id} key=${s.id}>
+          ${list.map((s) => html`<a class=${'srow' + (s.status === 'shipped' ? ' closed' : '')} href=${'#/specs/' + s.number} key=${s.id}>
             <span class=${'spec-status ' + s.status}>${specStatusLabel(s.status)}</span>
             <span class="srow-title" dir="auto">${s.title}</span>
             <span class="srow-meta">
@@ -103,9 +103,9 @@ function TitleBlock({ spec, signoffs, onChange }) {
     try { await fn(); onChange(); } catch (e) { toast(e.message, 'error'); onChange(); }
   };
   return html`<div class="title-block" role="group" aria-label="Spec details">
-    <div class="tb-cell tb-no"><span class="tb-label">Spec</span><span class="tb-value">S-${spec.id}</span></div>
+    <div class="tb-cell tb-no"><span class="tb-label">Spec</span><span class="tb-value">S-${spec.number}</span></div>
     <div class="tb-cell"><span class="tb-label">Status</span>
-      <select class="tb-select" value=${spec.status} onChange=${(e) => act(() => patch(`/specs/${spec.id}`, { status: e.target.value }))}>
+      <select class="tb-select" value=${spec.status} onChange=${(e) => act(() => patch(`/specs/${spec.number}`, { status: e.target.value }))}>
         ${SPEC_STATUSES.map((s) => html`<option value=${s.id}>${s.label}</option>`)}
       </select></div>
     <div class="tb-cell"><span class="tb-label">Revision</span><span class="tb-value">${spec.version}</span>
@@ -123,8 +123,8 @@ function TitleBlock({ spec, signoffs, onChange }) {
         })}
       </div>
       ${mineCurrent
-        ? html`<button class="btn ghost small" onClick=${() => act(() => del(`/specs/${spec.id}/signoff`))}>Withdraw my sign-off</button>`
-        : html`<button class="btn small sign-btn" onClick=${() => act(() => post(`/specs/${spec.id}/signoff`, { version: spec.version }))}>
+        ? html`<button class="btn ghost small" onClick=${() => act(() => del(`/specs/${spec.number}/signoff`))}>Withdraw my sign-off</button>`
+        : html`<button class="btn small sign-btn" onClick=${() => act(() => post(`/specs/${spec.number}/signoff`, { version: spec.version }))}>
             <${Icon} name="signature" size=${14} /> Sign off on rev ${spec.version}</button>`}
     </div>
     ${spec.status === 'agreed' && html`<div class="agreed-stamp" aria-label="Agreed"><span>Agreed</span><small>rev ${spec.version}</small></div>`}
@@ -164,13 +164,13 @@ function SpecEditor({ spec, onDone, onCancel }) {
     setUploading(files.length);
     const ups = await uploadAll(files, { parent_type: 'spec', parent_id: spec.id, silent: true }, () => setUploading((n) => n - 1));
     setUploading(0);
-    if (ups.length) insert(ups.map((f) => `\n![${f.name.replace(/[[\]]/g, '')}](/api/files/${f.id}/img)\n`).join(''));
+    if (ups.length) insert(ups.map((f) => `\n![${f.name.replace(/[[\]]/g, '')}](/api/files/${f.number}/img)\n`).join(''));
   };
 
   const save = async (base = spec.version) => {
     setBusy(true);
     try {
-      const r = await patch(`/specs/${spec.id}`, { title, body, base_version: base });
+      const r = await patch(`/specs/${spec.number}`, { title, body, base_version: base });
       setPref(key, null);
       onDone(r.spec);
     } catch (e) {
@@ -231,12 +231,12 @@ function SpecEditor({ spec, onDone, onCancel }) {
 function History({ spec, versions, onRestored }) {
   const [view, setView] = useState(null);
   const open = async (v) => {
-    try { setView((await get(`/specs/${spec.id}/versions/${v.version}`)).version); } catch (e) { toast(e.message, 'error'); }
+    try { setView((await get(`/specs/${spec.number}/versions/${v.version}`)).version); } catch (e) { toast(e.message, 'error'); }
   };
   const restore = async () => {
     if (!confirm(`Restore revision ${view.version}? It becomes revision ${spec.version + 1}; nothing is lost.`)) return;
     try {
-      await patch(`/specs/${spec.id}`, { title: view.title, body: view.body, base_version: spec.version });
+      await patch(`/specs/${spec.number}`, { title: view.title, body: view.body, base_version: spec.version });
       setView(null);
       onRestored();
     } catch (e) { toast(e.message, 'error'); }
@@ -296,7 +296,7 @@ function useSpecLines(spec, tickets) {
       }
       const add = document.createElement('a');
       add.className = 'spec-line-add';
-      add.href = `#/new?spec=${spec.id}&kind=task&ref=${encodeURIComponent(text)}`;
+      add.href = `#/new?spec=${spec.number}&kind=task&ref=${encodeURIComponent(text)}`;
       add.title = 'Make a ticket from this line';
       add.setAttribute('aria-label', 'Make a ticket from this line');
       add.textContent = '+ ticket';
@@ -328,20 +328,20 @@ export function SpecPage({ id, route }) {
   const closed = tickets.filter((t) => isClosed(t.status)).length;
 
   const openImage = async (fileId) => {
-    const f = files.find((x) => x.id === fileId) || (await get(`/files/${fileId}`).then((r) => r.file, () => null));
+    const f = files.find((x) => x.number === fileId) || (await get(`/files/${fileId}`).then((r) => r.file, () => null));
     if (f) openMarkup(f);
   };
   const remove = async () => {
     const lost = [`all ${plural(versions.length, 'revision')}`, comments.length && plural(comments.length, 'comment'), signoffs.length && plural(signoffs.length, 'sign-off')].filter(Boolean);
     const kept = [tickets.length && plural(tickets.length, 'linked ticket'), demos.length && plural(demos.length, 'demo'), files.length && plural(files.length, 'screen')].filter(Boolean);
     if (!confirm(`Delete the spec “${spec.title}”? This deletes its text${lost.length > 1 ? ', ' + lost.slice(0, -1).join(', ') + ' and ' + lost[lost.length - 1] : ' and ' + lost[0]}. ${kept.length ? `Its ${kept.join(', ')} stay, just unlinked. ` : ''}This can’t be undone.`)) return;
-    try { await del(`/specs/${spec.id}`); await refreshSpecs(); go('/specs'); } catch (e) { toast(e.message, 'error'); }
+    try { await del(`/specs/${spec.number}`); await refreshSpecs(); go('/specs'); } catch (e) { toast(e.message, 'error'); }
   };
   const newDemo = async () => {
     try {
       const { demoTemplate } = await import('./demos.js');
       const r = await post('/demos', { title: `${spec.title} demo`, spec_id: spec.id, html: demoTemplate(settings().site_url ? 'page' : 'blank') });
-      go(`/demos/${r.demo.id}`);
+      go(`/demos/${r.demo.number}`);
     } catch (e) { toast(e.message, 'error'); }
   };
 
@@ -367,7 +367,7 @@ export function SpecPage({ id, route }) {
         <h2>Tickets</h2>
         ${tickets.length ? html`<span class="muted small">${closed} of ${tickets.length} closed</span>` : null}
         <span class="grow"></span>
-        <a class="btn ghost small" href=${`#/new?spec=${spec.id}&kind=task`}><${Icon} name="plus" size=${14} /> New ticket</a>
+        <a class="btn ghost small" href=${`#/new?spec=${spec.number}&kind=task`}><${Icon} name="plus" size=${14} /> New ticket</a>
       </header>
       ${tickets.length ? html`<div class="list compact">
         ${tickets.map((t) => html`<a class=${'trow' + (isClosed(t.status) ? ' closed' : '')} href=${'#/t/' + t.number} key=${t.id}>
@@ -387,7 +387,7 @@ export function SpecPage({ id, route }) {
         <button class="btn ghost small" onClick=${newDemo}><${Icon} name="plus" size=${14} /> New demo</button>
       </header>
       ${demos.length ? html`<ul class="link-list">
-        ${demos.map((d) => html`<li key=${d.id}><a href=${'#/demos/' + d.id}><${Icon} name="app-window" size=${15} /> ${d.title}</a>
+        ${demos.map((d) => html`<li key=${d.id}><a href=${'#/demos/' + d.number}><${Icon} name="app-window" size=${15} /> ${d.title}</a>
           <span class="muted small">${nameOf(d.updated_by)}, <${Time} iso=${d.updated_at} /></span></li>`)}
       </ul>` : html`<p class="muted small">Prototype how this could look before anyone builds it.</p>`}
     </section>
@@ -400,7 +400,7 @@ export function SpecPage({ id, route }) {
     </section>
     <p class="page-foot row gap">
       <button class="btn ghost small" onClick=${async () => {
-        try { await patch(`/specs/${spec.id}`, { archived: !spec.archived_at }); await refreshSpecs(); reload(); toast(spec.archived_at ? 'Restored' : 'Archived. It’s hidden from the Specs list and pickers.'); } catch (e) { toast(e.message, 'error'); }
+        try { await patch(`/specs/${spec.number}`, { archived: !spec.archived_at }); await refreshSpecs(); reload(); toast(spec.archived_at ? 'Restored' : 'Archived. It’s hidden from the Specs list and pickers.'); } catch (e) { toast(e.message, 'error'); }
       }}><${Icon} name=${spec.archived_at ? 'archive-restore' : 'archive'} size=${14} /> ${spec.archived_at ? 'Restore from archive' : 'Archive spec'}</button>
       <button class="btn ghost danger small" onClick=${remove}><${Icon} name="trash-2" size=${14} /> Delete spec</button></p>
     ${markupEl}
