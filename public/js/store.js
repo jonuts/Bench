@@ -63,6 +63,33 @@ export async function switchWorkspace(id, { stay = false } = {}) {
   if (!stay) go(ticketsUrl('status:open'));
 }
 
+// A workspace was deleted: forget everything that pointed at it and open the
+// next one (`session` is what the server sent back, already for that workspace).
+export async function afterWorkspaceDeleted(session, deletedId) {
+  setPref('ws', session.workspace.id);
+  setPref('welcomeHidden', (pref('welcomeHidden') || []).filter((w) => w !== deletedId));
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith(`bench:draft:${deletedId}:`)) localStorage.removeItem(k);
+    sessionStorage.removeItem('bench:lastList');
+  } catch { /* storage unavailable */ }
+  // Cached copies of its pages (the service worker keys them by workspace) must not outlive it.
+  try {
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const req of await cache.keys()) {
+        const q = new URL(req.url).searchParams;
+        if (q.get('__ws') === String(deletedId) || q.get('ws') === String(deletedId)) await cache.delete(req);
+      }
+    }
+  } catch { /* no cache API */ }
+  lastLatest = 0;
+  setState({ session, needsSetup: false, views: [], milestones: [], specs: [], templates: null, pulse: { unread: 0, latest: 0, inbox: 0 } });
+  await refreshLists().catch(() => {});
+  setState((s) => ({ tick: s.tick + 1 }));
+  pollPulse();
+  go(ticketsUrl('status:open'));
+}
+
 export async function refreshLists() {
   const [v, m, s] = await Promise.all([get('/views'), get('/milestones'), get('/specs')]);
   setState({ views: v.views, milestones: m.milestones, specs: s.specs });

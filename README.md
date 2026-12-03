@@ -74,6 +74,7 @@ and R2 (images), all on the free tier.
   to one workspace only; type an email in Settings → People to send the link (needs the email setup below), or copy it. Someone who already has an account joins another workspace
   through an invite link, using their existing password.
 - JSON backup per workspace from Settings.
+- **Delete a workspace** (Settings, owner only): the dialog counts what will be lost and wants the name typed. Your last workspace can’t be deleted.
 
 ## Deploy (about 5 minutes)
 

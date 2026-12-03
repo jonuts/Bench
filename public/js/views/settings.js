@@ -2,10 +2,10 @@
 // the "Send to Bench" bookmarklet, and backups.
 
 import { html, useEffect, useState } from 'preact';
-import { del, get, patch, post } from '../api.js';
+import { api, del, get, patch, post } from '../api.js';
 import { KINDS, PRIORITIES, fullDate, plural } from '../format.js';
-import { members, refreshLists, refreshTemplates, setState, settings, useStore, workspace } from '../store.js';
-import { Avatar, Icon, clearDrafts, copyText, toast } from '../ui.js';
+import { afterWorkspaceDeleted, members, refreshLists, refreshTemplates, setState, settings, useStore, workspace } from '../store.js';
+import { Avatar, ErrorNote, Icon, Modal, clearDrafts, copyText, toast } from '../ui.js';
 
 function Section({ id, title, lead, children }) {
   return html`<section class="settings-section" id=${id ? 'set-' + id : undefined}><h2>${title}</h2>${lead && html`<p class="muted small">${lead}</p>`}${children}</section>`;
@@ -442,6 +442,66 @@ function ErrorsSection() {
   <//>`;
 }
 
+// ---------- delete workspace ----------
+
+// Owner only. Says exactly what goes, and the button stays off until the name is typed.
+function DeleteWorkspace() {
+  const st = useStore();
+  const [open, setOpen] = useState(false);
+  const [info, setInfo] = useState(null);
+  const [typed, setTyped] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const ws = workspace();
+  const close = () => { setOpen(false); setInfo(null); setTyped(''); setError(null); };
+  const start = async () => {
+    setOpen(true);
+    try { setInfo(await get(`/workspaces/${ws.id}/delete-info`)); } catch (e) { setError(e); }
+  };
+  const lost = info && [
+    ['ticket', info.tickets], ['comment', info.comments], ['spec', info.specs], ['spec revision', info.revisions], ['demo', info.demos],
+    ['screen or file', info.files], ['milestone', info.milestones], ['saved view', info.views], ['ticket template', info.templates],
+    ['webhook', info.webhooks], ['unused invite link', info.invites],
+  ].filter(([, n]) => n).map(([w, n]) => plural(n, w));
+  const extras = info ? [info.github && 'its GitHub connection', info.feedback_button && 'its feedback button key'].filter(Boolean) : [];
+  const remove = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const s = await api(`/workspaces/${ws.id}`, { method: 'DELETE', body: { confirm_name: typed } });
+      close();
+      toast(`Deleted ${ws.name}`);
+      await afterWorkspaceDeleted(s, ws.id);
+    } catch (err) { setError(err); setBusy(false); }
+  };
+  if ((st.session.workspaces || []).length < 2) {
+    return html`<p class="small muted">This is your only workspace, so it can’t be deleted. Make another one first (sidebar menu → New workspace).</p>`;
+  }
+  return html`<div>
+    <button class="btn danger" onClick=${start}><${Icon} name="trash-2" size=${15} /> Delete workspace…</button>
+    ${open && html`<${Modal} title=${`Delete ${ws.name}?`} onClose=${close}>
+      <form class="form" onSubmit=${remove}>
+        ${!info && !error && html`<p class="muted small">Counting what’s in it…</p>`}
+        ${info && html`<div>
+          <p>This permanently deletes <strong dir="auto">${info.name}</strong> and everything in it: ${lost.length ? lost.join(', ') : 'nothing but the workspace itself'}${extras.length ? `, and ${extras.join(' and ')}` : ''}. Uploaded files and screens are removed from storage too.</p>
+          <p>${info.members
+            ? `${plural(info.members, 'other person', 'other people')} will lose access to it.${info.stranded ? ` ${plural(info.stranded, 'of them has', 'of them have')} no other workspace, so each gets a new empty one.` : ''}`
+            : 'You’re the only person in it.'}
+            Your API tokens and Claude connection aren’t affected. Download a backup from Backup below first if you might want any of it.</p>
+          <p><strong>This can’t be undone.</strong></p>
+          <label class="field"><span class="field-label">Type <strong dir="auto">${info.name}</strong> to confirm</span>
+            <input dir="auto" autoFocus autocomplete="off" value=${typed} onInput=${(e) => setTyped(e.target.value)} /></label>
+        </div>`}
+        <${ErrorNote} error=${error} />
+        <div class="form-actions">
+          <button class="btn danger" disabled=${!info || busy || typed.trim() !== info.name.trim()}>Delete this workspace for good</button>
+          <button type="button" class="btn ghost" onClick=${close}>Cancel</button>
+        </div>
+      </form>
+    <//>`}
+  </div>`;
+}
+
 export function SettingsPage({ route }) {
   const st = useStore();
   const section = route?.query.get('s');
@@ -610,6 +670,10 @@ export function SettingsPage({ route }) {
     <${Section} title="Backup" lead=${`A JSON file with every ticket, comment, spec revision, demo and milestone in ${s.workspace_name}. Images stay in R2.`}>
       <p><a class="btn" href=${`/api/export?ws=${workspace()?.id}`} download><${Icon} name="download" size=${15} /> Download backup</a></p>
     <//>
+
+    ${user.role === 'owner' && html`<${Section} id="delete" title="Delete workspace" lead=${`Deletes ${s.workspace_name} and everything in it for everyone. Only the owner sees this.`}>
+      <${DeleteWorkspace} />
+    <//>`}
 
     ${st.session.is_admin && html`<${ErrorsSection} />`}
 

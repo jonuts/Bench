@@ -15,6 +15,7 @@
     "test:widget": "node scripts/widget-test.mjs",
     "test:feedback": "node scripts/feedback-test.mjs",
     "test:isolation": "node scripts/isolation-test.mjs",
+    "test:workspace-delete": "node scripts/workspace-delete-test.mjs",
     "test:sanitize": "node scripts/sanitize-test.mjs",
     "test:ratelimit": "node scripts/ratelimit-test.mjs",
     "test:errors": "node scripts/errors-test.mjs",

@@ -10,7 +10,7 @@ import { AGENT_EMAIL, addAgent, createWorkspace, getMembers, logActivity, useMem
 import { emailConfigured, sendInviteEmail } from '../notify.js';
 import { authMethods, checkCode, clearGoogleCookie, googleFinish, googleStart, safeNext, sendCode } from '../login.js';
 import {
-  HttpError, all, bad, first, forbidden, id, json, notFound, now, randomToken, readJson, run, sha256hex, str,
+  HttpError, all, bad, first, forbidden, id, json, notFound, now, randomToken, readJson, run, sha256hex, stmt, str,
 } from '../util.js';
 
 const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
@@ -300,6 +300,87 @@ export default function (route) {
     const wsId = await createWorkspace(c.env.DB, c.user.id, name, cleanSite(b.site_url));
     await useMemberships(c, wsId);
     return json(await sessionPayload(c));
+  }, { anyWs: true });
+
+  // Deleting a workspace: owner only ("owner" is the member role set when someone
+  // creates a workspace; people who join by invite are plain members). You can't
+  // delete your only workspace, or you'd be left with nowhere to sign in to.
+  async function deletableWorkspace(c) {
+    const w = c.memberships.find((m) => m.id === id(c.params.id));
+    if (!w) throw notFound('That workspace doesn’t exist (it may have been deleted)');
+    if (w.role !== 'owner') throw forbidden('Only the workspace owner can delete it');
+    if (c.memberships.length < 2) throw bad('This is your only workspace, so it can’t be deleted. Make another workspace first, then delete this one.');
+    return w;
+  }
+
+  // What deleting would lose, for the confirmation dialog (and for the delete itself).
+  async function lossCounts(db, wsId, userId) {
+    const n = async (sql) => (await first(db, sql, wsId)).n;
+    const people = await all(db,
+      `SELECT u.id, (SELECT COUNT(*) FROM workspace_members o WHERE o.user_id = u.id) AS spaces
+         FROM workspace_members m JOIN users u ON u.id = m.user_id
+        WHERE m.workspace_id = ? AND u.kind = 'person' AND u.disabled = 0 AND u.id != ?`, wsId, userId);
+    return {
+      tickets: await n(`SELECT COUNT(*) AS n FROM tickets WHERE workspace_id = ?`),
+      comments: await n(`SELECT COUNT(*) AS n FROM comments WHERE
+        (parent_type = 'ticket' AND parent_id IN (SELECT id FROM tickets WHERE workspace_id = ?1))
+        OR (parent_type = 'spec' AND parent_id IN (SELECT id FROM specs WHERE workspace_id = ?1))
+        OR (parent_type = 'demo' AND parent_id IN (SELECT id FROM demos WHERE workspace_id = ?1))`),
+      specs: await n(`SELECT COUNT(*) AS n FROM specs WHERE workspace_id = ?`),
+      revisions: await n(`SELECT COUNT(*) AS n FROM spec_versions WHERE spec_id IN (SELECT id FROM specs WHERE workspace_id = ?)`),
+      demos: await n(`SELECT COUNT(*) AS n FROM demos WHERE workspace_id = ?`),
+      files: await n(`SELECT COUNT(*) AS n FROM files WHERE workspace_id = ?`),
+      milestones: await n(`SELECT COUNT(*) AS n FROM milestones WHERE workspace_id = ?`),
+      views: await n(`SELECT COUNT(*) AS n FROM views WHERE workspace_id = ?`),
+      templates: await n(`SELECT COUNT(*) AS n FROM templates WHERE workspace_id = ?`),
+      webhooks: await n(`SELECT COUNT(*) AS n FROM webhooks WHERE workspace_id = ?`),
+      invites: await n(`SELECT COUNT(*) AS n FROM invites WHERE workspace_id = ? AND used_at IS NULL`),
+      members: people.length,
+      stranded: people.filter((p) => p.spaces < 2).map((p) => p.id),
+      github: Boolean((await first(db, `SELECT github_token FROM workspaces WHERE id = ?`, wsId)).github_token),
+      feedback_button: Boolean((await first(db, `SELECT widget_key FROM workspaces WHERE id = ?`, wsId)).widget_key),
+    };
+  }
+
+  route('GET', '/api/workspaces/:id/delete-info', async (c) => {
+    const w = await deletableWorkspace(c);
+    const { stranded, ...counts } = await lossCounts(c.env.DB, w.id, c.user.id);
+    return json({ name: w.name, ...counts, stranded: stranded.length });
+  }, { anyWs: true });
+
+  route('DELETE', '/api/workspaces/:id', async (c) => {
+    const db = c.env.DB;
+    const w = await deletableWorkspace(c);
+    const b = await readJson(c).catch(() => ({}));
+    if (String(b.confirm_name ?? '').trim() !== w.name.trim()) throw bad('Type the workspace’s name exactly to delete it');
+    const { stranded } = await lossCounts(db, w.id, c.user.id);
+    const fileIds = (await all(db, `SELECT id FROM files WHERE workspace_id = ?`, w.id)).map((f) => f.id);
+    const ws = w.id;
+    const inWs = (table) => `(SELECT id FROM ${table} WHERE workspace_id = ${ws})`;
+    await db.batch([
+      ...['ticket', 'spec', 'demo'].map((t) => stmt(db, `DELETE FROM comments WHERE parent_type = '${t}' AND parent_id IN ${inWs(t + 's')}`)),
+      stmt(db, `DELETE FROM ticket_reads WHERE ticket_id IN ${inWs('tickets')}`),
+      stmt(db, `DELETE FROM signoffs WHERE spec_id IN ${inWs('specs')}`),
+      stmt(db, `DELETE FROM spec_versions WHERE spec_id IN ${inWs('specs')}`),
+      ...['ticket_links', 'ticket_refs', 'notifications', 'files', 'tickets', 'specs', 'demos', 'milestones', 'views', 'templates',
+        'webhooks', 'invites', 'activity', 'counters', 'workspace_members']
+        .map((t) => stmt(db, `DELETE FROM ${t} WHERE workspace_id = ?`, ws)),
+      stmt(db, `DELETE FROM meta WHERE key = ?`, `rev:${ws}`),
+      stmt(db, `DELETE FROM workspaces WHERE id = ?`, ws),
+    ]);
+    // Objects in R2 go after the rows: a leftover object is harmless, a row pointing at a missing one isn't.
+    if (c.env.FILES) {
+      const keys = fileIds.flatMap((f) => [`f/${f}/orig`, `f/${f}/thumb`, `f/${f}/render`]);
+      for (let i = 0; i < keys.length; i += 900) await c.env.FILES.delete(keys.slice(i, i + 900)).catch((e) => console.error('r2 delete', e));
+    }
+    // Anyone whose only workspace this was gets an empty one, so they can still sign in and look around.
+    for (const uid of stranded) {
+      const u = await first(db, `SELECT name FROM users WHERE id = ?`, uid);
+      await createWorkspace(db, uid, `${String(u?.name || 'My').split(/\s+/)[0]}’s workspace`.slice(0, 80), '');
+    }
+    // Hand the app its next workspace; nothing here may touch the deleted one's rev marker again.
+    await useMemberships(c, c.ws && c.ws.id !== ws ? c.ws.id : null);
+    return json({ ...(await sessionPayload(c)), deleted_workspace_id: ws });
   }, { anyWs: true });
 
   route('PATCH', '/api/settings', async (c) => {
