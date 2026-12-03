@@ -13,6 +13,7 @@
     "test:mcp": "node scripts/mcp-test.mjs",
     "test:auth": "node scripts/auth-test.mjs",
     "test:widget": "node scripts/widget-test.mjs",
+    "test:feedback": "node scripts/feedback-test.mjs",
     "test:isolation": "node scripts/isolation-test.mjs",
     "test:sanitize": "node scripts/sanitize-test.mjs",
     "test:ratelimit": "node scripts/ratelimit-test.mjs",

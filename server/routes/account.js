@@ -39,6 +39,7 @@ export async function sessionPayload(c) {
     via_token: Boolean(c.viaToken),
     files_enabled: Boolean(c.env.FILES),
     is_admin: isAdmin(c.env, c.user),
+    feedback_enabled: Boolean(Number(c.env.FEEDBACK_WORKSPACE_ID)),
   };
 }
 
