@@ -1,7 +1,7 @@
 // Tiny router for the /api endpoints. Runs as a Cloudflare Pages Function.
 
 import { getSessionUser } from './auth.js';
-import { ensureSchema, useMemberships } from './db.js';
+import { ensureSchema, touchRev, useMemberships } from './db.js';
 import { reportError } from './errors.js';
 import account from './routes/account.js';
 import files from './routes/files.js';
@@ -102,6 +102,7 @@ export async function handle(request, env, ctx) {
     if (c.user && !found.isPublic && !found.anyWs && !c.ws) throw new HttpError(403, 'You’re not in any workspace');
 
     const res = await found.handler(c);
+    if (c.user && c.ws && res.status < 400 && !['GET', 'HEAD', 'OPTIONS'].includes(request.method)) await touchRev(c).catch(() => {});
     if (c.refreshCookie && !res.headers.has('set-cookie')) {
       const out = new Response(res.body, res);
       out.headers.append('set-cookie', c.refreshCookie);

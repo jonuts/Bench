@@ -298,8 +298,11 @@ export async function applyUpdate(c, ticket, f, { quiet = false } = {}) {
 export default function (route) {
   route('GET', '/api/tickets', async (c) => {
     const q = c.url.searchParams.get('q') || '';
-    const tickets = await searchTickets(c, q);
-    return json({ tickets, q });
+    // 500 is plenty for a screen; `total` lets the app say when the list was cut short.
+    const limit = Math.min(Math.max(Number(c.url.searchParams.get('limit')) || 500, 1), 3000);
+    const tickets = await searchTickets(c, q, limit);
+    const total = tickets.length < limit ? tickets.length : await countTickets(c, q, await users(c));
+    return json({ tickets, q, total });
   });
 
   route('POST', '/api/tickets', async (c) => {
@@ -312,8 +315,8 @@ export default function (route) {
     const row = await first(db,
       `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, assignee_id, milestone_id, spec_id, spec_ref, tags, due_date, page_url,
          position, parent_id, repeat, created_by, updated_by, created_at, updated_at, closed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, number`,
-      c.ws.id, await nextNumber(c), f.title, f.body || '', f.kind || 'task', status, f.priority || 'normal', f.assignee_id ?? null, f.milestone_id ?? null,
+       VALUES (?, (SELECT COALESCE(MAX(number), 0) + 1 FROM tickets WHERE workspace_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, number`,
+      c.ws.id, c.ws.id, f.title, f.body || '', f.kind || 'task', status, f.priority || 'normal', f.assignee_id ?? null, f.milestone_id ?? null,
       f.spec_id ?? null, f.spec_id ? f.spec_ref || '' : '', f.tags || '', f.due_date ?? null, f.page_url || '', await topPosition(c, status), f.parent_id ?? null, f.repeat || '',
       c.user.id, c.user.id, t, t, CLOSED.includes(status) ? t : null);
     const fileIds = (Array.isArray(b.file_ids) ? b.file_ids : []).map(id).filter(Boolean).slice(0, 50);

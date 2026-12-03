@@ -17,7 +17,9 @@
     "test:sanitize": "node scripts/sanitize-test.mjs",
     "test:ratelimit": "node scripts/ratelimit-test.mjs",
     "test:errors": "node scripts/errors-test.mjs",
-    "test:quota": "node scripts/quota-test.mjs"
+    "test:quota": "node scripts/quota-test.mjs",
+    "test:perf": "node scripts/perf-test.mjs",
+    "test:refresh": "node scripts/refresh-test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

@@ -78,14 +78,16 @@ export const ticketHref = (number, wsId) => `#/t/${number}${wsId && wsId !== wor
 export const workspaceName = (id) => (state.session?.workspaces || []).find((w) => w.id === id)?.name || '';
 
 // Polls lightly so your partner's changes show up without reloading.
-let lastLatest = 0;
+let lastLatest = 0; // marker from the last poll; 0 until the first one
 export async function pollPulse() {
   if (!state.session) return;
   try {
     const p = await get('/pulse');
     try { navigator.setAppBadge?.(p.inbox || 0); } catch { /* not supported */ }
-    const changed = lastLatest && p.latest !== lastLatest && p.workspace_id === workspace()?.id;
-    lastLatest = p.workspace_id === workspace()?.id ? p.latest : 0;
+    // `latest` is the newest activity entry; `rev` also moves for changes that leave none (comment edits, files).
+    const mark = `${p.latest}:${p.rev || ''}`;
+    const changed = lastLatest && mark !== lastLatest && p.workspace_id === workspace()?.id;
+    lastLatest = p.workspace_id === workspace()?.id ? mark : 0;
     setState({ pulse: p });
     if (changed) {
       loadSession().catch(() => {});

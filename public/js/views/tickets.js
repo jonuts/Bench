@@ -292,8 +292,11 @@ export function TicketsPage({ route }) {
   useEffect(() => { sessionStorage.setItem('bench:lastList', location.hash.slice(1)); });
 
   const fetchQ = mode === 'board' ? stripStatus(q) : q;
+  const [showAll, setShowAll] = useState(false); // lift the 500-ticket cap for this search
+  useEffect(() => setShowAll(false), [fetchQ]);
   const { data, error, loading, reload, setData } = useAsync(
-    () => (mode === 'calendar' ? Promise.resolve([]) : get('/tickets?q=' + encodeURIComponent(fetchQ)).then((r) => r.tickets)), [fetchQ, st.tick, mode]);
+    () => (mode === 'calendar' ? Promise.resolve([]) : get('/tickets?q=' + encodeURIComponent(fetchQ) + (showAll ? '&limit=3000' : '')).then((r) => Object.assign(r.tickets, { total: r.total }))),
+    [fetchQ, st.tick, mode, showAll]);
   const suggestCtx = () => ({ members: activeMembers().map((m) => m.name), milestones: (st.milestones || []).map((m) => m.title) });
   const refreshSuggest = (text, caret) => {
     const r = suggest(text, caret, suggestCtx());
@@ -443,12 +446,14 @@ export function TicketsPage({ route }) {
         ${mode === 'board' && fetchQ !== q ? ' (the board shows every status)' : ''}
         ${mode === 'list' && tickets.length ? html` · <button class="link-btn" onClick=${() => { setSelectMode(!selectMode && !selected.length); setSelected([]); }}>${selectMode || selected.length ? 'Done selecting' : 'Select'}</button>
           ${selectMode || selected.length ? html` · <button class="link-btn" onClick=${() => setSelected(tickets.map((t) => t.number))}>All</button>` : null}` : null}</span>`}
+      ${!loading && mode !== 'calendar' && tickets.total > tickets.length ? html`<span class="small cap-note" role="status">Showing the first ${tickets.length} of ${tickets.total}.
+        <button class="link-btn" onClick=${() => setShowAll(true)}>Show all ${tickets.total}</button>, or narrow the search.</span>` : null}
       ${mode === 'calendar' && html`<span class="muted small">Tickets with due dates. Drag to reschedule.</span>`}
       ${!view && q.trim() && html`<button class="link-btn small" onClick=${saveView}><${Icon} name="bookmark" size=${13} /> Save as a view</button>`}
     </div>
     <${ErrorNote} error=${error} retry=${reload} />
     ${mode === 'calendar' ? html`<${CalendarView} q=${q} route=${route} />` : loading && !data ? html`<${Loading} />` : mode === 'board'
-      ? html`<${Board} tickets=${tickets} setTickets=${(t) => setData(t)} reload=${reload} q=${q} />`
+      ? html`<${Board} tickets=${tickets} setTickets=${(t) => setData(Object.assign(t, { total: tickets.total }))} reload=${reload} q=${q} />`
       : html`<div class="list">
           <${QuickAdd} onAdded=${() => reload()} />
           ${tickets.length ? tickets.map((t, i) => html`<${TicketRow} key=${t.id} t=${t} selected=${selected.includes(t.number)}
