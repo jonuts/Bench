@@ -485,7 +485,7 @@ button.nav-item { width: 100%; border: 0; background: none; font: inherit; font-
   background: var(--white); border: 1px solid var(--rule); border-radius: var(--r);
 }
 .choice.on { border-color: var(--ink); box-shadow: inset 3px 0 0 var(--ink); }
-.choice input { margin-top: 3px; accent-color: var(--ink); }
+.choice input { flex: none; width: auto; margin-top: 3px; accent-color: var(--ink); }
 .choice span { display: flex; flex-direction: column; gap: 1px; }
 .new-page h1 { margin-bottom: 18px; }
 
