@@ -276,7 +276,7 @@ function Board({ tickets, setTickets, reload, q }) {
               onDragStart=${setDragId} onDragEnd=${() => { setDragId(null); setOver(null); }} />`)}
           ${over && over.s === s && over.index >= Math.min(items.length, s === 'done' ? DONE_LIMIT : Infinity) ? html`<div class="drop-line"></div>` : null}
           ${!items.length && !adding ? html`<p class="col-empty">Nothing here</p>` : null}
-          ${hidden ? html`<a class="col-more" href=${'#' + ticketsUrl(`${stripStatus(q)} status:done`.trim())}>${hidden} more in the list</a>` : null}
+          ${hidden ? html`<a class="col-more" href=${'#' + ticketsUrl(`${stripStatus(q)} status:done`.trim(), { mode: 'list' })}>${hidden} more in the list</a>` : null}
         </div>
       </section>`)}
   </div>`;
