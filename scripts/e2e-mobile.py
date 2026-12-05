@@ -18,7 +18,7 @@ CHECK = """() => {
   const label = (e) => (e.tagName + '.' + e.className + ' ' + (e.innerText || e.getAttribute('aria-label') || e.placeholder || '')).slice(0, 50).replace(/\\s+/g, ' ');
   // anything poking past the right edge, except things that scroll on purpose
   for (const e of document.querySelectorAll('body *')) {
-    if (!vis(e) || e.closest('.side, .board, .tabs, pre, .markup, .thumbs')) continue;
+    if (!vis(e) || e.closest('.side, .board, .tabs, pre, .markup, .thumbs') || e.parentElement.closest('.md table')) continue;
     if (e.getBoundingClientRect().right > W + 1) out.over.push(label(e));
   }
   for (const e of document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea')) {

@@ -363,8 +363,10 @@ button.nav-item { width: 100%; border: 0; background: none; font: inherit; font-
 .md blockquote { border-left: 3px solid var(--rule); padding-left: 12px; color: var(--ink-soft); margin-left: 0; }
 .md img { border: 1px solid var(--rule); border-radius: 3px; }
 .md img.clickable { cursor: zoom-in; }
-.md table { border-collapse: collapse; }
-.md th, .md td { border: 1px solid var(--rule); padding: 4px 8px; text-align: left; }
+/* A wide table scrolls sideways instead of squeezing columns until words break apart. */
+.md table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: collapse; overflow-wrap: normal; }
+.md th, .md td { border: 1px solid var(--rule); padding: 4px 8px; text-align: left; vertical-align: top; }
+.md th { background: var(--wash); }
 .md hr { border: 0; border-top: 1px solid var(--rule); }
 .md li > input[type="checkbox"] { margin: 0 .4em 0 -1.2em; vertical-align: -1px; accent-color: var(--ink); }
 .md li > input[type="checkbox"]:not(:disabled) { cursor: pointer; }
@@ -606,7 +608,10 @@ button.nav-item { width: 100%; border: 0; background: none; font: inherit; font-
 .doc-wrap { padding-bottom: 6px; }
 .doc { max-width: 70ch; font: 400 17px/1.65 var(--sans); }
 .doc h1, .doc h2 { font: 600 26px/1.2 var(--serif); margin: 1.5em 0 .45em; }
-.doc h3, .doc h4 { font: 700 15px/1.3 var(--sans); margin: 1.4em 0 .35em; }
+.doc h2 { padding-bottom: .2em; border-bottom: 1.5px solid var(--rule); }
+.doc h3 { font: 700 1.12em/1.3 var(--sans); margin: 1.5em 0 .35em; }
+.doc h4 { font: 700 1em/1.3 var(--sans); margin: 1.4em 0 .35em; }
+.doc th, .doc td { font-size: .9em; line-height: 1.45; }
 .doc img { display: block; margin: 12px 0; }
 .doc code { font-size: 14px; }
 .history { margin-top: 18px; font-size: 13.5px; }
