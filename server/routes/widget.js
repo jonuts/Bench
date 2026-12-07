@@ -71,7 +71,7 @@ function browserOf(ua = '') {
 const mdEscape = (s) => String(s ?? '').replace(/([\\`*_[\]<>])/g, '\\$1');
 
 // Makes the feedback ticket in workspace `ws` and tells its members. Shared by
-// the website button and the in-app "Send feedback" (server/routes/feedback.js).
+// the website button and the in-app "Send feedback" (POST /api/feedback below).
 // The sender is never a member: the ticket has no creator, just a reporter line.
 export async function createFeedbackTicket(c, ws, f) {
   const db = c.env.DB;
@@ -227,19 +227,6 @@ export default function (route) {
     const shot = form.get('screenshot');
     const thumb = form.get('thumb');
     const hasShot = shot && typeof shot.arrayBuffer === 'function' && shot.size > 0 && /^image\/(png|jpeg|webp)$/.test(shot.type) && shot.size <= MAX_SHOT;
-
-    const reporter = [name, email && `<${email}>`].filter(Boolean).join(' ');
-    const lines = [message, '', '---'];
-    if (pageUrl) lines.push(`**Page:** [${mdEscape(pageTitle || pageUrl)}](${pageUrl.replace(/\)/g, '%29')})`);
-    lines.push(`**From:** ${reporter ? mdEscape(reporter) : 'someone who didn’t leave a name'} (via the feedback button)`);
-    const ua = c.request.headers.get('user-agent') || '';
-    const screen = meta.viewport ? `${meta.viewport}${meta.dpr && meta.dpr !== 1 ? ` @${meta.dpr}x` : ''}` : '';
-    lines.push(`**Browser:** ${browserOf(ua)}${screen ? ` · window ${screen}` : ''}${meta.lang ? ` · ${mdEscape(meta.lang)}` : ''}`);
-    const errors = Array.isArray(meta.errors) ? meta.errors.slice(-10).map((x) => String(x).slice(0, 400)) : [];
-    if (errors.length) lines.push('', '**Errors on the page:**', '```', ...errors, '```');
-    const body = lines.join('\n');
-    const firstLine = message.split('\n')[0];
-    const title = (firstLine.length > 90 ? firstLine.slice(0, 87).trimEnd() + '…' : firstLine) || 'Feedback';
 
     const { number } = await createFeedbackTicket(c, ws, {
       message, name, email, pageUrl, pageTitle, shot: hasShot ? shot : null, thumb, width: form.get('width'), height: form.get('height'),
