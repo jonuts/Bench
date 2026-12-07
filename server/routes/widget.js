@@ -13,6 +13,7 @@ import { HttpError, all, bad, first, json, notFound, now, feedbackWorkspaceId, r
 import { topPosition } from './tickets.js';
 
 const MAX_SHOT = 8 * 1024 * 1024;
+const IMAGE_TYPE = /^image\/(png|jpeg|webp)$/; // declared type; screenshots and thumbs alike
 export const WIDGET_DEFAULTS = { enabled: false, origins: [], label: 'Feedback', position: 'right', color: '#c2410c' };
 
 export function widgetSettings(ws) {
@@ -71,7 +72,7 @@ function browserOf(ua = '') {
 const mdEscape = (s) => String(s ?? '').replace(/([\\`*_[\]<>])/g, '\\$1');
 
 // Makes the feedback ticket in workspace `ws` and tells its members. Shared by
-// the website button and the in-app "Send feedback" (server/routes/feedback.js).
+// the website button and the in-app "Send feedback" (POST /api/feedback below).
 // The sender is never a member: the ticket has no creator, just a reporter line.
 export async function createFeedbackTicket(c, ws, f) {
   const db = c.env.DB;
@@ -101,13 +102,15 @@ export async function createFeedbackTicket(c, ws, f) {
       ws.id, ws.id, title, body, pageUrl, await topPosition(c, 'new'), f.source, reporter, t, t);
 
     if (shot && c.env.FILES) {
+      // A thumb we won't store must not be marked as saved: has_thumb serves it instead of the screenshot.
+      const goodThumb = Boolean(thumb && typeof thumb.arrayBuffer === 'function' && thumb.size > 0 && thumb.size < 1024 * 1024 && IMAGE_TYPE.test(thumb.type));
       const file = await first(db,
         `INSERT INTO files (workspace_id, name, content_type, size, width, height, has_thumb, parent_type, parent_id, created_by, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'ticket', ?, NULL, ?, ?) RETURNING id`,
         ws.id, 'screenshot.' + (shot.type === 'image/png' ? 'png' : 'jpg'), shot.type, shot.size,
-        Number(f.width) || null, Number(f.height) || null, thumb && thumb.size ? 1 : 0, row.id, t, t);
+        Number(f.width) || null, Number(f.height) || null, goodThumb ? 1 : 0, row.id, t, t);
       await c.env.FILES.put(`f/${file.id}/orig`, shot, { httpMetadata: { contentType: shot.type } });
-      if (thumb && thumb.size && thumb.size < 1024 * 1024) await c.env.FILES.put(`f/${file.id}/thumb`, thumb, { httpMetadata: { contentType: thumb.type || 'image/jpeg' } });
+      if (goodThumb) await c.env.FILES.put(`f/${file.id}/thumb`, thumb, { httpMetadata: { contentType: thumb.type } });
     }
     await logActivity(c, { verb: 'created', type: 'ticket', targetId: row.id, title,
       data: { kind: 'feedback', number: row.number, via: 'feedback', reporter: name || email || 'A visitor', excerpt: message.slice(0, 160) } });
@@ -169,7 +172,7 @@ export default function (route) {
     let meta = {};
     try { meta = JSON.parse(String(form.get('meta') || '{}')); } catch { /* ignore */ }
     const shot = form.get('screenshot');
-    const hasShot = shot && typeof shot.arrayBuffer === 'function' && shot.size > 0 && /^image\/(png|jpeg|webp)$/.test(shot.type) && shot.size <= MAX_SHOT;
+    const hasShot = shot && typeof shot.arrayBuffer === 'function' && shot.size > 0 && IMAGE_TYPE.test(shot.type) && shot.size <= MAX_SHOT;
     // Name and email come from the account, never from the form.
     const u = c.user;
     const from = c.ws ? ` (workspace “${c.ws.name}”)` : '';
@@ -226,20 +229,7 @@ export default function (route) {
     try { meta = JSON.parse(String(form.get('meta') || '{}')); } catch { /* ignore */ }
     const shot = form.get('screenshot');
     const thumb = form.get('thumb');
-    const hasShot = shot && typeof shot.arrayBuffer === 'function' && shot.size > 0 && /^image\/(png|jpeg|webp)$/.test(shot.type) && shot.size <= MAX_SHOT;
-
-    const reporter = [name, email && `<${email}>`].filter(Boolean).join(' ');
-    const lines = [message, '', '---'];
-    if (pageUrl) lines.push(`**Page:** [${mdEscape(pageTitle || pageUrl)}](${pageUrl.replace(/\)/g, '%29')})`);
-    lines.push(`**From:** ${reporter ? mdEscape(reporter) : 'someone who didn’t leave a name'} (via the feedback button)`);
-    const ua = c.request.headers.get('user-agent') || '';
-    const screen = meta.viewport ? `${meta.viewport}${meta.dpr && meta.dpr !== 1 ? ` @${meta.dpr}x` : ''}` : '';
-    lines.push(`**Browser:** ${browserOf(ua)}${screen ? ` · window ${screen}` : ''}${meta.lang ? ` · ${mdEscape(meta.lang)}` : ''}`);
-    const errors = Array.isArray(meta.errors) ? meta.errors.slice(-10).map((x) => String(x).slice(0, 400)) : [];
-    if (errors.length) lines.push('', '**Errors on the page:**', '```', ...errors, '```');
-    const body = lines.join('\n');
-    const firstLine = message.split('\n')[0];
-    const title = (firstLine.length > 90 ? firstLine.slice(0, 87).trimEnd() + '…' : firstLine) || 'Feedback';
+    const hasShot = shot && typeof shot.arrayBuffer === 'function' && shot.size > 0 && IMAGE_TYPE.test(shot.type) && shot.size <= MAX_SHOT;
 
     const { number } = await createFeedbackTicket(c, ws, {
       message, name, email, pageUrl, pageTitle, shot: hasShot ? shot : null, thumb, width: form.get('width'), height: form.get('height'),

@@ -86,6 +86,19 @@ const act = await A.get('/activity');
 ok(act.data.items.some((a) => a.user_id === null && JSON.parse(a.data).via === 'feedback'), 'activity entry from visitor');
 f = await send('https://microbrands.store', { message: 'No screenshot this time' }, false);
 ok(f.status === 200, 'feedback without screenshot');
+// thumbs: only a small PNG/JPEG/WebP is kept; anything else just means "no thumb"
+for (const [label, blob, want] of [
+  ['good thumb', new Blob([png], { type: 'image/jpeg' }), 1],
+  ['thumb over 1 MB', new Blob([new Uint8Array(1024 * 1024 + 1)], { type: 'image/jpeg' }), 0],
+  ['svg thumb', new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], { type: 'image/svg+xml' }), 0],
+  ['html thumb', new Blob(['<script>alert(1)</script>'], { type: 'text/html' }), 0],
+]) {
+  f = await send('https://microbrands.store', { message: label, thumb: blob });
+  const tf = f.status === 200 && (await A.get('/tickets/' + f.d.number)).data.files[0];
+  ok(tf && tf.has_thumb === want, `${label}: accepted, has_thumb ${want}`);
+  const th = tf && await A.call('GET', `/files/${tf.number}/thumb`);
+  ok(th?.status === 200, `${label}: thumb URL serves an image, not "File data missing"`);
+}
 await A.patch('/widget', { enabled: false });
 f = await send('https://microbrands.store', { message: 'off now' });
 ok(f.status === 403, 'switched off → refused');
