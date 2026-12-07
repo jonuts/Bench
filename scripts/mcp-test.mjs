@@ -117,6 +117,8 @@ r = await call('update_ticket', { number: n, assignee: 'zelda' });
 ok(r.err && /No one called/.test(r.text), 'unknown assignee explained');
 r = await call('search_tickets', { query: 'status:open', workspace: 'personal' });
 ok(!r.err && /Personal projects/.test(r.text), 'workspace by partial name');
+r = await call('search_tickets', { query: Array.from({ length: 150 }, (_, i) => 'word' + i).join(' ') });
+ok(r.err && /too many words/.test(r.text), 'too-long search is a readable tool error: ' + r.text);
 r = await call('search_tickets', { workspace: 'nope' });
 ok(r.err && /No workspace/.test(r.text), 'unknown workspace explained');
 r = await call('my_work');

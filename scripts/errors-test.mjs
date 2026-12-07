@@ -1,5 +1,6 @@
 // Error tracking: browser reports are stored, grouped and visible only to the admin.
 // Run on a fresh DB with: --binding LOG_LOGIN_CODES=1 --binding ADMIN_EMAILS=owner@example.com
+import { createHmac } from 'node:crypto';
 const B = process.env.BASE || 'http://localhost:8788';
 let fails = 0;
 const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++; };
@@ -36,15 +37,20 @@ ok((await call('b', 'GET', '/errors')).s === 403, 'non-admin gets 403');
 ok((await call('b', 'DELETE', '/errors/' + g.id)).s === 403, 'non-admin cannot delete');
 ok((await call('a', 'DELETE', '/errors/' + g.id)).s < 300, 'admin can delete');
 
-// An unexpected server error (here a real D1 one: a search with more terms than SQLite
-// takes variables) shows people a fixed message, no SQL, and is still recorded.
-// If long searches get fixed one day, swap in another request that fails the same way.
-const long = Array.from({ length: 150 }, (_, i) => 'word' + i).join(' ');
-const boom = await call('a', 'GET', '/tickets?q=' + encodeURIComponent(long));
+// An unexpected server error shows people a fixed message, no internals, and is still
+// recorded. The trigger is a real one: a correctly signed GitHub webhook whose body is the
+// JSON `null` (the hook reads p.repository). If that gets fixed one day, swap in another
+// request that fails the same way.
+const integ = (await call('a', 'PATCH', '/integrations', { github: 'connect' })).j;
+const hookBody = 'null';
+const boomRes = await fetch(B + new URL(integ.github.url).pathname, { method: 'POST', headers: {
+  'x-github-event': 'push', 'content-type': 'application/json',
+  'x-hub-signature-256': 'sha256=' + createHmac('sha256', integ.github.secret).update(hookBody).digest('hex') }, body: hookBody });
+const boom = { s: boomRes.status, j: await boomRes.json().catch(() => null) };
 ok(boom.s === 500, 'unexpected error is a 500 (got ' + boom.s + ')');
 ok(boom.j?.error === 'Something went wrong on our side. Try again.', 'fixed message (got ' + JSON.stringify(boom.j) + ')');
-ok(!/SQL|D1_|SELECT/i.test(JSON.stringify(boom.j)), 'no SQL in the reply');
-const srv = ((await call('a', 'GET', '/errors')).j?.errors || []).find((r) => r.source === 'server' && /SQL/.test(r.message));
-ok(srv && /tickets/.test(srv.path), 'details still recorded for the admin (' + (srv && srv.message) + ')');
+ok(!/null|repository|TypeError/i.test(JSON.stringify(boom.j)), 'no internals in the reply');
+const srv = ((await call('a', 'GET', '/errors')).j?.errors || []).find((r) => r.source === 'server' && /repository/.test(r.message));
+ok(srv && /hooks\/github/.test(srv.path), 'details still recorded for the admin (' + (srv && srv.message) + ')');
 { const r = await call('a', 'GET', '/tickets/999999'); ok(r.s === 404 && /doesn’t exist/.test(r.j?.error), 'expected errors keep their own message'); }
 console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);

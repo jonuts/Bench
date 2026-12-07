@@ -66,6 +66,11 @@ if (tk) {
 }
 const inbox = await A.get('/inbox');
 ok(inbox.data.items.some((n) => n.kind === 'feedback'), 'operator notified');
+// meta that isn't an object counts as none (sent by the operator, so Jane's rate limit is untouched)
+for (const meta of ['null', '5', '[]']) {
+  r = await A.post('/feedback', form({ message: 'meta ' + meta, meta }));
+  ok(r.status === 200 && r.data.ok, `meta=${meta} accepted`);
+}
 
 // not a member
 J.setWs(s.data.workspace.id);

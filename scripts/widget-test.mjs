@@ -84,8 +84,13 @@ const inbox = await A.get('/inbox');
 ok(inbox.data.items.some((n) => n.kind === 'feedback' && n.number === f.d.number), 'owner notified in inbox');
 const act = await A.get('/activity');
 ok(act.data.items.some((a) => a.user_id === null && JSON.parse(a.data).via === 'feedback'), 'activity entry from visitor');
-f = await send('https://microbrands.store', { message: 'No screenshot this time' }, false);
-ok(f.status === 200, 'feedback without screenshot');
+f = await send('https://microbrands.store', { message: 'No screenshot this time', meta: 'null' }, false);
+ok(f.status === 200, 'feedback without screenshot (and meta=null)');
+// meta that isn't an object counts as none (these two use the last of the 10 sends per IP)
+for (const meta of ['5', '[]']) {
+  f = await send('https://microbrands.store', { message: 'meta ' + meta, meta }, false);
+  ok(f.status === 200 && f.d.number > 0, `meta=${meta} accepted`);
+}
 // thumbs: only a small PNG/JPEG/WebP is kept; anything else just means "no thumb"
 for (const [label, blob, want] of [
   ['good thumb', new Blob([png], { type: 'image/jpeg' }), 1],

@@ -475,7 +475,8 @@ export default function (route) {
     const db = c.env.DB;
     const views = await all(db, `SELECT * FROM views WHERE workspace_id = ? ORDER BY position, id`, c.ws.id);
     const userList = await users(c);
-    for (const v of views) v.count = await countTickets(c, v.query, userList);
+    // A view whose search can't run (e.g. too many words) just shows no count.
+    for (const v of views) v.count = await countTickets(c, v.query, userList).catch(() => undefined);
     return json({ views });
   });
 

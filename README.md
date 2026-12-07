@@ -13,7 +13,8 @@ and R2 (images), all on the free tier.
   drag and drop between columns.
 - **Lighthouse-style search** that you can save as sidebar views:
   `status:open kind:bug tag:brands assignee:me -tag:mobile sort:priority`
-  (click the ? next to the search box for the full list).
+  (click the ? next to the search box for the full list). A search takes up to 20
+  words and filter values; longer ones are refused with a plain message.
 - **Quick add**: type a title and press Enter. Filters work there too:
   `Header wraps on phones kind:bug tag:brands priority:high`.
 - **Screens**: paste a screenshot (Ctrl/⌘ V) anywhere on a ticket, the new-ticket form,
