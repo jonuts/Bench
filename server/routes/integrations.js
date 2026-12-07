@@ -42,8 +42,8 @@ export default function (route) {
     else {
       const ids = (Array.isArray(b.ids) ? b.ids : []).map(id).filter(Boolean).slice(0, 200);
       if (ids.length) {
-        await run(db, `UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND id IN (${ids.map(() => '?').join(',')})`,
-          now(), c.user.id, ...ids);
+        await run(db, `UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND id IN (SELECT value FROM json_each(?))`,
+          now(), c.user.id, JSON.stringify(ids)); // one parameter: D1 takes at most 100
       }
       // Opening a ticket clears everything about it.
       if (b.target_type && id(b.target_id)) {

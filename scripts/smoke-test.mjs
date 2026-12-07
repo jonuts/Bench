@@ -242,6 +242,29 @@ ok((await A.get('/tickets?q=due:2026-12')).tickets.every((t) => t.due_date.start
   await A.del('/views/' + view.number);
 }
 
+// Too-long searches are a plain 400, not a server error (D1: 100 parameters, depth 100)
+{
+  const words = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join(' ');
+  const search = (q) => A.call('GET', '/tickets?q=' + encodeURIComponent(q), undefined, { allowFail: true });
+  const tooMany = /too many words/;
+  ok(tooMany.test((await search(words(150, (i) => 'word' + i))).error), '150-word search refused with a plain message');
+  ok(tooMany.test((await search(words(150, (i) => 'tag:t' + i))).error), '150 tag: terms refused');
+  ok(tooMany.test((await search('tag:' + words(21, (i) => 't' + i).replaceAll(' ', ','))).error), '21 comma tags refused');
+  ok(Array.isArray((await search(words(20, (i) => 'word' + i))).tickets), '20 words still search');
+  ok(Array.isArray((await search(words(20, (i) => 'tag:t' + i))).tickets), '20 tag: terms still search');
+  ok(Array.isArray((await search(words(4, () => 'has:subtasks,files,links,github,due'))).tickets), '20 has: values still search');
+  const long = (await A.post('/views', { name: 'Too long', query: words(150, (i) => 'w' + i) })).view;
+  const ok1 = (await A.post('/views', { name: 'Fine', query: 'status:open' })).view;
+  const vs = (await A.get('/views')).views;
+  ok(vs.find((v) => v.id === long.id).count === undefined && typeof vs.find((v) => v.id === ok1.id).count === 'number', 'a view with too long a search loses only its own count');
+  await A.del('/views/' + long.number);
+  await A.del('/views/' + ok1.number);
+  // Lists of ids go in as one JSON parameter, so more than 100 of them work.
+  const bulk = await A.post('/tickets/bulk', { numbers: [nums[1], ...Array.from({ length: 150 }, (_, i) => 100000 + i)], set: { priority: 'high' } });
+  ok(bulk.count === 1, 'bulk with 151 numbers');
+  ok((await A.post('/inbox/read', { ids: Array.from({ length: 150 }, (_, i) => i + 1) })).ok === true, 'inbox read with 150 ids');
+}
+
 // templates CRUD
 const nt = await A.post('/templates', { name: 'Weekly review', kind: 'task', body: '- [ ] inbox zero', tags: 'ops' });
 await A.patch('/templates/' + nt.template.number, { name: 'Weekly review 2' });

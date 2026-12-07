@@ -12,7 +12,7 @@
 //
 // A leading "-" negates a filter. Values with spaces go in quotes.
 
-import { CLOSED, KINDS, OPEN, PRIORITIES, STATUSES, likeEscape } from './util.js';
+import { CLOSED, KINDS, OPEN, PRIORITIES, STATUSES, bad, likeEscape } from './util.js';
 
 const STATUS_WORDS = {
   open: OPEN, closed: CLOSED, all: null,
@@ -63,6 +63,13 @@ export function tokenize(q) {
 
 const list = (v) => String(v).toLowerCase().split(',').map((s) => s.trim()).filter(Boolean);
 
+// D1 takes at most 100 bound parameters per query and an expression 100 levels deep.
+// A plain word uses 4 parameters and the query around it up to 4, so 20 terms is
+// 84 at most; each comma value of the filters below counts as a term of its own.
+const MAX_TERMS = 20;
+const MULTI = new Set(['tag', 'assignee', 'by', 'has']);
+const TOO_LONG = 'That search has too many words. Try a shorter one.';
+
 function matchUsers(users, me, value) {
   const ids = [];
   let none = false;
@@ -91,7 +98,12 @@ export function parseQuery(q, { me, users, today = new Date().toISOString().slic
   };
   const inList = (col, values) => `${col} IN (${values.map(() => '?').join(',')})`;
 
-  for (const tok of tokenize(q)) {
+  const tokens = tokenize(q);
+  let terms = 0;
+  for (const tok of tokens) terms += MULTI.has(KEY_ALIASES[tok.key]) ? Math.max(1, list(tok.value).length) : 1;
+  if (terms > MAX_TERMS) throw bad(TOO_LONG);
+
+  for (const tok of tokens) {
     if (tok.text !== undefined) {
       const ids = tok.text.match(/^#(\d+)$/);
       if (ids) { add(false, 't.number = ?', Number(ids[1])); continue; }
@@ -219,6 +231,7 @@ export function parseQuery(q, { me, users, today = new Date().toISOString().slic
       }
     }
   }
+  if (params.length > 90) throw bad(TOO_LONG); // assignee:a can match many people
   return { where, params, order };
 }
 

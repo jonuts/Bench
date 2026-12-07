@@ -113,7 +113,8 @@ export default function (route) {
     const b = await readJson(c);
     const numbers = [...new Set((Array.isArray(b.numbers) ? b.numbers : []).map(id).filter(Boolean))].slice(0, 300);
     if (!numbers.length) throw bad('Pick some tickets first');
-    const tickets = await all(db, `SELECT * FROM tickets WHERE workspace_id = ? AND number IN (${numbers.map(() => '?').join(',')})`, c.ws.id, ...numbers);
+    // One JSON parameter: D1 takes at most 100 bound ones.
+    const tickets = await all(db, `SELECT * FROM tickets WHERE workspace_id = ? AND number IN (SELECT value FROM json_each(?))`, c.ws.id, JSON.stringify(numbers));
     if (b.delete) {
       for (const t of tickets) await deleteTicket(c, t);
       return json({ ok: true, count: tickets.length });
@@ -167,11 +168,11 @@ export default function (route) {
           (SELECT COUNT(*) FROM ticket_links l JOIN tickets b ON b.id = l.from_id
              WHERE l.to_id = t.id AND l.kind = 'blocks' AND b.status NOT IN ('done','wontdo')) AS blocked_by_open
          FROM tickets t
-        WHERE t.workspace_id IN (${ids.map(() => '?').join(',')}) AND t.assignee_id = ?
+        WHERE t.workspace_id IN (SELECT value FROM json_each(?)) AND t.assignee_id = ?
           AND t.status IN ('new','todo','doing','review')
         ORDER BY t.due_date IS NULL, t.due_date,
           CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, t.updated_at DESC
-        LIMIT 500`, ...ids, assignee);
+        LIMIT 500`, JSON.stringify(ids), assignee);
     return json({ tickets, workspaces: memberships.map((w) => ({ id: w.id, name: w.name })) });
   }, { anyWs: true });
 

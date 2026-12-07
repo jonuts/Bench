@@ -71,6 +71,14 @@ function browserOf(ua = '') {
 
 const mdEscape = (s) => String(s ?? '').replace(/([\\`*_[\]<>])/g, '\\$1');
 
+// The form's `meta` JSON; anything but a plain object (null, 5, [], junk) counts as none.
+function metaOf(form) {
+  try {
+    const m = JSON.parse(String(form.get('meta') || '{}'));
+    return m && typeof m === 'object' && !Array.isArray(m) ? m : {};
+  } catch { return {}; }
+}
+
 // Makes the feedback ticket in workspace `ws` and tells its members. Shared by
 // the website button and the in-app "Send feedback" (POST /api/feedback below).
 // The sender is never a member: the ticket has no creator, just a reporter line.
@@ -184,8 +192,7 @@ export default function (route) {
     try { form = await c.request.formData(); } catch { throw bad('Expected a form'); }
     const message = String(form.get('message') || '').replace(/\r\n?/g, '\n').trim().slice(0, 5000);
     if (!message) throw bad('Write a few words first.');
-    let meta = {};
-    try { meta = JSON.parse(String(form.get('meta') || '{}')); } catch { /* ignore */ }
+    const meta = metaOf(form);
     const shot = form.get('screenshot');
     const hasShot = shot && typeof shot.arrayBuffer === 'function' && shot.size > 0 && IMAGE_TYPE.test(shot.type) && shot.size <= MAX_SHOT;
     // Name and email come from the account, never from the form.
@@ -240,8 +247,7 @@ export default function (route) {
     const email = str(form.get('email'), 200);
     const pageUrl = str(form.get('page_url'), 1000);
     const pageTitle = str(form.get('page_title'), 200);
-    let meta = {};
-    try { meta = JSON.parse(String(form.get('meta') || '{}')); } catch { /* ignore */ }
+    const meta = metaOf(form);
     const shot = form.get('screenshot');
     const thumb = form.get('thumb');
     const hasShot = shot && typeof shot.arrayBuffer === 'function' && shot.size > 0 && IMAGE_TYPE.test(shot.type) && shot.size <= MAX_SHOT;
