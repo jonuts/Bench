@@ -4,7 +4,7 @@ import { byNumber, logActivity, own } from '../db.js';
 import { findMentions, notify, wsMembers } from '../notify.js';
 import { DEFAULT_ORDER, parseQuery } from '../query.js';
 import {
-  CLOSED, KINDS, OPEN, PRIORITIES, REPEATS, STATUSES, all, bad, dateOrNull, first, forbidden, has, id, json, normalizeTags,
+  CLOSED, HttpError, KINDS, OPEN, PRIORITIES, REPEATS, STATUSES, all, bad, dateOrNull, first, forbidden, has, id, json, normalizeTags,
   notFound, now, oneOf, readJson, run, specHasLine, str, today,
 } from '../util.js';
 
@@ -479,7 +479,7 @@ export default function (route) {
     const views = await all(db, `SELECT * FROM views WHERE workspace_id = ? ORDER BY position, id`, c.ws.id);
     const userList = await users(c);
     // A view whose search can't run (e.g. too many words) just shows no count.
-    for (const v of views) v.count = await countTickets(c, v.query, userList).catch(() => undefined);
+    for (const v of views) v.count = await countTickets(c, v.query, userList).catch((e) => { if (!(e instanceof HttpError)) throw e; });
     return json({ views });
   });
 
