@@ -362,8 +362,92 @@ Settings → Import adds to the current workspace (nothing is replaced):
 
 ## Backups
 
-Settings → **Download backup** gives a JSON file of everything except image bytes.
-For a full database copy: `npx wrangler d1 export bench-db --remote --output bench.sql`.
+**What's backed up**
+
+- **The database** (tickets, comments, specs, people, settings: everything except file
+  contents) is backed up automatically by Cloudflare. D1 *Time Travel* is always on and
+  nothing needs setting up: you can put the database back to any minute of the last
+  **7 days** (30 days on the Workers Paid plan).
+- **Uploaded images and files** (R2 bucket `bench-files`) are **not** backed up. R2 keeps
+  them safely but has no versions or undo: a deleted file is gone. To keep a copy, see
+  "Copy the files" below.
+- Time Travel lives in the same Cloudflare account. For problems found after 7 days, or a
+  lost account, keep a manual copy now and then (once a month is plenty).
+
+All commands below run from this folder after `npx wrangler login`.
+
+**See the restore points**
+
+```sh
+npx wrangler d1 time-travel info bench-db                                  # now
+npx wrangler d1 time-travel info bench-db --timestamp=2026-12-07T09:00:00Z # a past time (UTC)
+```
+
+Each prints a *bookmark*, a long id for the database at that moment.
+
+**Put the database back to an earlier time**
+
+A restore replaces the whole database: everything written after that time is lost (tickets,
+comments, sign-ins). Files in R2 are not touched: a deleted ticket or workspace comes back
+without its images (Bench deleted them from R2), and files uploaded since stay in the bucket
+with nothing pointing to them.
+
+1. Tell everyone to stop using Bench for a few minutes.
+2. Take a copy first: `npx wrangler d1 export bench-db --remote --output before-restore.sql`.
+3. Write down how things look now, for example the newest ticket number:
+   `npx wrangler d1 execute bench-db --remote --command "SELECT MAX(number) FROM tickets"`.
+4. Pick the time to go back to, in UTC (`date -u` shows the current UTC time).
+5. `npx wrangler d1 time-travel restore bench-db --timestamp=2026-12-07T09:00:00Z`
+   and answer yes. It prints a bookmark for the state just before the restore: **keep it**.
+6. Check: run the query from step 3 again, and open Bench (you may have to sign in again).
+7. Wrong time? Undo with `npx wrangler d1 time-travel restore bench-db --bookmark=<the bookmark from step 5>`.
+
+**Take a full copy of the database**
+
+```sh
+npx wrangler d1 export bench-db --remote --output bench-2026-12-07.sql
+```
+
+It's a plain SQL file; keep it somewhere outside Cloudflare. The database answers nothing
+else while the export runs (seconds, at Bench's size).
+
+**Look inside a copy without touching the live database**
+
+Load it into a throwaway local database and run Bench on it:
+
+```sh
+npx wrangler d1 execute bench-db --local --persist-to ./restore-check --file bench-2026-12-07.sql
+npx wrangler d1 execute bench-db --local --persist-to ./restore-check --command "SELECT number, title FROM tickets ORDER BY number DESC LIMIT 5"
+npx wrangler pages dev --persist-to ./restore-check --binding LOG_LOGIN_CODES=1
+```
+
+Open http://localhost:8788 and sign in with your email: the code shows on screen. Images
+won't load (they're in R2). Delete `restore-check` when done. To put a copy back on the live
+site, restore with Time Travel instead if you can; a `.sql` copy only loads into an empty
+database (it creates every table).
+
+**Copy the files**
+
+There's no one-command export for R2. The cheapest way is [rclone](https://rclone.org):
+make an R2 token (R2 → API Tokens → Manage, permission *Object Read only*, bucket
+`bench-files`), set it up as in [Cloudflare's rclone guide](https://developers.cloudflare.com/r2/examples/rclone/),
+then `rclone copy r2:bench-files ./bench-files-copy`.
+
+**JSON backup of one workspace**
+
+Settings → **Download backup** gives a JSON file of one workspace that you can bring back
+with Settings → Import. It has no file contents (only their names), and no webhooks,
+API tokens, GitHub or feedback-button settings or people's notification settings.
+
+**Do this once: a real restore test** (with nobody else using Bench)
+
+1. `npx wrangler d1 export bench-db --remote --output before-drill.sql`
+2. Note the UTC time (`date -u +%FT%TZ`), wait a minute, then make a ticket called
+   *Restore drill* in Bench.
+3. `npx wrangler d1 time-travel restore bench-db --timestamp=<the time from step 2>`;
+   keep the bookmark it prints.
+4. Open Bench: *Restore drill* is gone and everything older is there.
+5. Write the date of the test here: *not done yet*.
 
 ## How it's built
 
