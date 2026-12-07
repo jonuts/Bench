@@ -5,7 +5,7 @@ import { findMentions, notify, wsMembers } from '../notify.js';
 import { DEFAULT_ORDER, parseQuery } from '../query.js';
 import {
   CLOSED, KINDS, OPEN, PRIORITIES, REPEATS, STATUSES, all, bad, dateOrNull, first, forbidden, has, id, json, normalizeTags,
-  notFound, now, oneOf, readJson, run, specHasLine, str,
+  notFound, now, oneOf, readJson, run, specHasLine, str, today,
 } from '../util.js';
 
 const LIST_COLUMNS = `t.id, t.number, t.title, t.kind, t.status, t.priority, t.assignee_id, t.milestone_id, t.spec_id, t.tags,
@@ -29,7 +29,7 @@ async function users(c) {
 export async function searchTickets(c, q, limit = 500) {
   const db = c.env.DB;
   const me = c.user.id;
-  const { where, params, order } = parseQuery(q, { me, users: await users(c) });
+  const { where, params, order } = parseQuery(q, { me, users: await users(c), today: today(c) });
   const sql = `SELECT ${LIST_COLUMNS} FROM tickets t
     LEFT JOIN ticket_reads r ON r.ticket_id = t.id AND r.user_id = ?
     WHERE t.workspace_id = ? ${where.length ? 'AND ' + where.join(' AND ') : ''}
@@ -39,7 +39,7 @@ export async function searchTickets(c, q, limit = 500) {
 
 export async function countTickets(c, q, userList) {
   const me = c.user.id;
-  const { where, params } = parseQuery(q, { me, users: userList });
+  const { where, params } = parseQuery(q, { me, users: userList, today: today(c) });
   const sql = `SELECT COUNT(*) AS n FROM tickets t LEFT JOIN ticket_reads r ON r.ticket_id = t.id AND r.user_id = ?
     WHERE t.workspace_id = ? ${where.length ? 'AND ' + where.join(' AND ') : ''}`;
   return (await first(c.env.DB, sql, me, c.ws.id, ...params)).n;
@@ -131,10 +131,9 @@ function step(d, rule) {
   }
 }
 // Next due date after `due` (or today), never in the past.
-export function nextDue(rule, due) {
-  const today = now().slice(0, 10);
-  let d = step(due || today, rule);
-  for (let i = 0; d && d < today && i < 1000; i++) d = step(d, rule);
+export function nextDue(rule, due, day = now().slice(0, 10)) {
+  let d = step(due || day, rule);
+  for (let i = 0; d && d < day && i < 1000; i++) d = step(d, rule);
   return d;
 }
 // Fresh checklist for the next round.
@@ -142,7 +141,7 @@ const untick = (body) => String(body || '').replace(/^(\s*(?:[-*+]|\d+[.)])\s+\[
 
 async function spawnNext(c, t) {
   const db = c.env.DB;
-  const due = nextDue(t.repeat, t.due_date);
+  const due = nextDue(t.repeat, t.due_date, today(c));
   const ts = now();
   let milestone = t.milestone_id;
   if (milestone) {

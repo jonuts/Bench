@@ -2,6 +2,14 @@
 
 export const now = () => new Date().toISOString();
 
+// "Today" for due dates: the app sends the person's local date (x-bench-today). Every
+// real time zone is within a day of UTC, so anything else is ignored and UTC used.
+export function today(c) {
+  const v = c.request?.headers.get('x-bench-today');
+  const near = [-864e5, 0, 864e5].map((d) => new Date(Date.now() + d).toISOString().slice(0, 10));
+  return near.includes(v) ? v : near[1];
+}
+
 export class HttpError extends Error {
   constructor(status, message, extra, headers) {
     super(message);

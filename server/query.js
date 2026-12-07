@@ -79,7 +79,8 @@ function matchUsers(users, me, value) {
 }
 
 // Returns { where: string[], params: any[], order: string }
-export function parseQuery(q, { me, users }) {
+// `today` (YYYY-MM-DD, already checked) is the date the due: filters count from.
+export function parseQuery(q, { me, users, today = new Date().toISOString().slice(0, 10) }) {
   const where = [];
   const params = [];
   let order = null;
@@ -165,9 +166,9 @@ export function parseQuery(q, { me, users }) {
       case 'due': {
         const v = val.toLowerCase();
         const open = `t.status IN ('new','todo','doing','review')`;
-        if (v === 'overdue') add(tok.neg, `t.due_date < date('now') AND ${open}`);
-        else if (v === 'soon' || v === 'week') add(tok.neg, `t.due_date BETWEEN date('now') AND date('now', '+7 day')`);
-        else if (v === 'today') add(tok.neg, `t.due_date = date('now')`);
+        if (v === 'overdue') add(tok.neg, `t.due_date < ? AND ${open}`, today);
+        else if (v === 'soon' || v === 'week') add(tok.neg, `t.due_date BETWEEN ? AND date(?, '+7 day')`, today, today);
+        else if (v === 'today') add(tok.neg, `t.due_date = ?`, today);
         else if (v === 'none') add(tok.neg, `t.due_date IS NULL`);
         else if (v === 'any' || v === 'yes') add(tok.neg, `t.due_date IS NOT NULL`);
         else if (/^\d{4}-\d{2}$/.test(v)) add(tok.neg, `substr(t.due_date, 1, 7) = ?`, v);

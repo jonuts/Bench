@@ -1,6 +1,6 @@
 // Talking to the /api endpoints, plus image uploads with client-made thumbnails.
 
-import { bytes } from './format.js';
+import { bytes, localToday } from './format.js';
 
 // Keep in step with MAX_BYTES in server/routes/files.js.
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
@@ -24,6 +24,8 @@ export async function api(path, { method = 'GET', body, headers = {}, raw = fals
     const ws = JSON.parse(localStorage.getItem('bench:ws') || 'null');
     if (ws) opts.headers['x-bench-workspace'] = String(ws);
   } catch { /* storage off */ }
+  // Due-date searches count "overdue" and "today" from the person's own date, not UTC's.
+  opts.headers['x-bench-today'] = localToday();
   if (body !== undefined) {
     if (raw || body instanceof FormData || body instanceof Blob) opts.body = body;
     else {
