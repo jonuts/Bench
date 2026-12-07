@@ -49,6 +49,16 @@ function needBucket(c) {
   return c.env.FILES;
 }
 
+// The R2 key is the row's id, so the row goes in first. If the bytes then fail to
+// arrive, remove the row (else it shows "File data missing" and counts toward the quota)
+// and any half-written bytes, and tell the person to try again.
+async function dropFile(c, fileId, err) {
+  console.error('r2 put failed', err);
+  await run(c.env.DB, `DELETE FROM files WHERE id = ?`, fileId);
+  await c.env.FILES.delete([`f/${fileId}/orig`, `f/${fileId}/thumb`]).catch(() => {});
+  throw new HttpError(502, 'The upload didn’t go through. Try again.');
+}
+
 const getFile = (c, number) => byNumber(c, 'files', number, 'That file');
 const fileById = (c, fileId) => first(c.env.DB, `SELECT * FROM files WHERE id = ?`, fileId);
 
@@ -98,8 +108,12 @@ export default function (route) {
       c.ws.id, str(file.name || 'file', 200) || 'file', str(file.type || 'application/octet-stream', 120), file.size,
       id(form.get('width')), id(form.get('height')), thumb && thumb.size ? 1 : 0,
       parent ? type : null, parent ? parent.id : null, c.user.id, t, t);
-    await bucket.put(`f/${row.id}/orig`, file, { httpMetadata: { contentType: file.type || 'application/octet-stream' } });
-    if (thumb && thumb.size) await bucket.put(`f/${row.id}/thumb`, thumb, { httpMetadata: { contentType: thumb.type || 'image/jpeg' } });
+    try {
+      await bucket.put(`f/${row.id}/orig`, file, { httpMetadata: { contentType: file.type || 'application/octet-stream' } });
+      if (thumb && thumb.size) await bucket.put(`f/${row.id}/thumb`, thumb, { httpMetadata: { contentType: thumb.type || 'image/jpeg' } });
+    } catch (e) {
+      await dropFile(c, row.id, e);
+    }
 
     if (parent && type === 'ticket' && form.get('silent') !== '1') {
       await touchTicket(db, parent.id, c.user.id);
@@ -289,7 +303,7 @@ export default function (route) {
       `INSERT INTO files (workspace_id, name, content_type, size, width, height, source_url, created_by, created_at, updated_at)
        VALUES (?, ?, 'image/png', ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       c.ws.id, name, buf.byteLength, w, h, url, c.user.id, t, t);
-    await bucket.put(`f/${row.id}/orig`, buf, { httpMetadata: { contentType: 'image/png' } });
+    await bucket.put(`f/${row.id}/orig`, buf, { httpMetadata: { contentType: 'image/png' } }).catch((e) => dropFile(c, row.id, e));
     return json({ file: await fileById(c, row.id) });
   });
 }
