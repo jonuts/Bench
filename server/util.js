@@ -55,6 +55,10 @@ export function feedbackWorkspaceId(env) {
   const n = parseInt(String(env?.FEEDBACK_WORKSPACE_ID ?? '').replace(/[\s"'#]/g, ''), 10);
   return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
+export const IMAGE_TYPE = /^image\/(png|jpeg|webp)$/; // declared type of screenshots and thumbs
+// A thumbnail we store and mark as saved (has_thumb serves it instead of the file): one rule for uploads and feedback.
+export const goodThumb = (t) => Boolean(t && typeof t.arrayBuffer === 'function' && t.size > 0 && t.size < 1024 * 1024 && IMAGE_TYPE.test(t.type));
+
 export const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
 export function id(v) {

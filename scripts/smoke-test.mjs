@@ -10,8 +10,9 @@ function client() {
   let ws = null;
   const call = async (method, path, body, extra = {}) => {
     const headers = { 'x-bench': '1', ...(cookie ? { cookie } : {}), ...(ws ? { 'x-bench-workspace': String(ws) } : {}), ...extra };
-    if (body !== undefined && !(body instanceof FormData)) headers['content-type'] = 'application/json';
-    const res = await fetch(BASE + '/api' + path, { method, headers, body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body) });
+    const rawBody = body instanceof FormData || body instanceof Blob;
+    if (body !== undefined && !rawBody) headers['content-type'] = 'application/json';
+    const res = await fetch(BASE + '/api' + path, { method, headers, body: body === undefined ? undefined : rawBody ? body : JSON.stringify(body) });
     const sc = res.headers.get('set-cookie');
     if (sc) cookie = sc.split(';')[0];
     const data = (res.headers.get('content-type') || '').includes('json') ? await res.json() : await res.text();
@@ -123,6 +124,37 @@ const sub = (await A.post('/tickets', { title: 'Sub one', parent_number: afterDe
 await A.del('/tickets/' + sub.number);
 const sub2 = (await A.post('/tickets', { title: 'Sub two', parent_number: afterDel.number })).ticket;
 ok(sub2.number === sub.number + 1 && sub2.parent_id === afterDel.id, 'subtask after a deleted subtask gets a new number');
+
+// Thumbs sent with an upload: only a small PNG/JPEG/WebP is kept; anything else means "no thumb", and the upload still works.
+const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (ch) => ch.charCodeAt(0));
+for (const [label, thumb, want] of [
+  ['good thumb', new Blob([png], { type: 'image/jpeg' }), 1],
+  ['thumb over 1 MB', new Blob([new Uint8Array(1024 * 1024 + 1)], { type: 'image/jpeg' }), 0],
+  ['svg thumb', new Blob(['<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'], { type: 'image/svg+xml' }), 0],
+  ['html thumb', new Blob(['<script>alert(1)</script>'], { type: 'text/html' }), 0],
+]) {
+  const fd = new FormData();
+  fd.set('file', new Blob([png], { type: 'image/png' }), 'shot.png');
+  fd.set('thumb', thumb, 'thumb.jpg');
+  const up = await A.call('POST', '/files', fd, { allowFail: true });
+  ok(up.file && up.file.has_thumb === want, `upload with ${label}: accepted, has_thumb ${want}`);
+  const th = up.file && await A.call('GET', `/files/${up.file.number}/thumb`, undefined, { allowFail: true });
+  ok(typeof th === 'string' && th.slice(0, 8).includes('PNG'), `upload with ${label}: thumb URL serves an image`);
+  if (label === 'good thumb') continue;
+  // A thumbnail sent later (PUT) follows the same rule.
+  const put = await A.call('PUT', `/files/${up.file.number}/thumb`, thumb, { allowFail: true, 'content-type': thumb.type });
+  ok(put.error && !(await A.get(`/files/${up.file.number}`)).file.has_thumb, `PUT ${label}: refused, has_thumb still 0`);
+}
+{
+  const fd = new FormData();
+  fd.set('file', new Blob([png], { type: 'image/png' }), 'later.png');
+  const f0 = (await A.post('/files', fd)).file;
+  const put = await A.call('PUT', `/files/${f0.number}/thumb`, new Blob([png], { type: 'image/png' }), { 'content-type': 'image/png' });
+  ok(put.file.has_thumb === 1, 'PUT a good thumb: has_thumb 1');
+  const r = await A.call('PUT', `/files/${f0.number}/render`, new Blob(['<svg/>'], { type: 'image/svg+xml' }), { allowFail: true, 'content-type': 'image/svg+xml' });
+  ok(r.error && !(await A.get(`/files/${f0.number}`)).file.has_render, 'PUT an SVG render: refused');
+  ok((await A.call('PUT', `/files/${f0.number}/render`, new Blob([png], { type: 'image/png' }), { 'content-type': 'image/png' })).file.has_render === 1, 'PUT a PNG render: has_render 1');
+}
 
 // Single and bulk delete take the ticket's comments, files, links and reads with it; subtasks stay, unparented.
 // Set DB_FILE (the local D1 .sqlite under .wrangler/state/v3/d1/...) to also check the rows directly.

@@ -222,7 +222,6 @@ export async function touchTicket(db, ticketId, userId) {
 export async function deleteTicket(c, t) {
   const db = c.env.DB;
   const files = await all(db, `SELECT id FROM files WHERE parent_type = 'ticket' AND parent_id = ?`, t.id);
-  if (files.length && c.env.FILES) await c.env.FILES.delete(files.flatMap((f) => [`f/${f.id}/orig`, `f/${f.id}/thumb`, `f/${f.id}/render`]));
   await db.batch([
     db.prepare(`DELETE FROM files WHERE parent_type = 'ticket' AND parent_id = ?`).bind(t.id),
     db.prepare(`DELETE FROM comments WHERE parent_type = 'ticket' AND parent_id = ?`).bind(t.id),
@@ -233,6 +232,10 @@ export async function deleteTicket(c, t) {
     db.prepare(`UPDATE tickets SET parent_id = NULL WHERE parent_id = ?`).bind(t.id),
     db.prepare(`DELETE FROM tickets WHERE id = ?`).bind(t.id),
   ]);
+  // Bytes after rows: a leftover object is harmless, a row pointing at a missing one isn't.
+  if (files.length && c.env.FILES) {
+    await c.env.FILES.delete(files.flatMap((f) => [`f/${f.id}/orig`, `f/${f.id}/thumb`, `f/${f.id}/render`])).catch((e) => console.error('r2 delete', e));
+  }
   await logActivity(c, { verb: 'deleted', type: 'ticket', targetId: t.id, title: t.title, data: { number: t.number } });
 }
 

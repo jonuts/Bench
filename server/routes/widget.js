@@ -9,11 +9,11 @@
 import { bumpThrottle, checkThrottle, rateLimit } from '../auth.js';
 import { logActivity } from '../db.js';
 import { notify } from '../notify.js';
-import { HttpError, all, bad, first, json, notFound, now, feedbackWorkspaceId, randomToken, readJson, run, str } from '../util.js';
+import { HttpError, IMAGE_TYPE, all, bad, first, goodThumb, json, notFound, now, feedbackWorkspaceId, randomToken, readJson, run, str } from '../util.js';
+import { discardFile } from './files.js';
 import { topPosition } from './tickets.js';
 
 const MAX_SHOT = 8 * 1024 * 1024;
-const IMAGE_TYPE = /^image\/(png|jpeg|webp)$/; // declared type; screenshots and thumbs alike
 export const WIDGET_DEFAULTS = { enabled: false, origins: [], label: 'Feedback', position: 'right', color: '#c2410c' };
 
 export function widgetSettings(ws) {
@@ -103,15 +103,29 @@ export async function createFeedbackTicket(c, ws, f) {
     row.number = (await first(db, `SELECT number FROM tickets WHERE id = ?`, row.id)).number; // set by the tickets_number_new trigger
 
     if (shot && c.env.FILES) {
-      // A thumb we won't store must not be marked as saved: has_thumb serves it instead of the screenshot.
-      const goodThumb = Boolean(thumb && typeof thumb.arrayBuffer === 'function' && thumb.size > 0 && thumb.size < 1024 * 1024 && IMAGE_TYPE.test(thumb.type));
+      // The message is what matters: if the screenshot can't be stored, keep the ticket without it.
+      // has_thumb only becomes 1 once the thumb is in (has_thumb serves it instead of the screenshot).
       const file = await first(db,
         `INSERT INTO files (workspace_id, name, content_type, size, width, height, has_thumb, parent_type, parent_id, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'ticket', ?, NULL, ?, ?) RETURNING id`,
+         VALUES (?, ?, ?, ?, ?, ?, 0, 'ticket', ?, NULL, ?, ?) RETURNING id`,
         ws.id, 'screenshot.' + (shot.type === 'image/png' ? 'png' : 'jpg'), shot.type, shot.size,
-        Number(f.width) || null, Number(f.height) || null, goodThumb ? 1 : 0, row.id, t, t);
-      await c.env.FILES.put(`f/${file.id}/orig`, shot, { httpMetadata: { contentType: shot.type } });
-      if (goodThumb) await c.env.FILES.put(`f/${file.id}/thumb`, thumb, { httpMetadata: { contentType: thumb.type } });
+        Number(f.width) || null, Number(f.height) || null, row.id, t, t);
+      let stored = true;
+      try {
+        await c.env.FILES.put(`f/${file.id}/orig`, shot, { httpMetadata: { contentType: shot.type } });
+      } catch (e) {
+        console.error('feedback screenshot not stored', e);
+        await discardFile(c, file.id);
+        stored = false;
+      }
+      if (stored && goodThumb(thumb)) {
+        try {
+          await c.env.FILES.put(`f/${file.id}/thumb`, thumb, { httpMetadata: { contentType: thumb.type } });
+          await run(db, `UPDATE files SET has_thumb = 1 WHERE id = ?`, file.id);
+        } catch (e) {
+          console.error('feedback thumbnail not stored', e);
+        }
+      }
     }
     await logActivity(c, { verb: 'created', type: 'ticket', targetId: row.id, title,
       data: { kind: 'feedback', number: row.number, via: 'feedback', reporter: name || email || 'A visitor', excerpt: message.slice(0, 160) } });
