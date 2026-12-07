@@ -103,6 +103,32 @@ async function signUp(c, { name, email, workspace_name, site_url }) {
   return { userId: user.id, wsId };
 }
 
+// Everything a workspace has, as statements for one db.batch (used by workspace and account deletion).
+// Run removeStoredFiles with fileIds after the batch.
+async function workspaceDeletion(db, ws) {
+  const fileIds = (await all(db, `SELECT id FROM files WHERE workspace_id = ?`, ws)).map((f) => f.id);
+  const inWs = (table) => `(SELECT id FROM ${table} WHERE workspace_id = ${Number(ws)})`;
+  const statements = [
+    ...['ticket', 'spec', 'demo'].map((t) => stmt(db, `DELETE FROM comments WHERE parent_type = '${t}' AND parent_id IN ${inWs(t + 's')}`)),
+    stmt(db, `DELETE FROM ticket_reads WHERE ticket_id IN ${inWs('tickets')}`),
+    stmt(db, `DELETE FROM signoffs WHERE spec_id IN ${inWs('specs')}`),
+    stmt(db, `DELETE FROM spec_versions WHERE spec_id IN ${inWs('specs')}`),
+    ...['ticket_links', 'ticket_refs', 'notifications', 'files', 'tickets', 'specs', 'demos', 'milestones', 'views', 'templates',
+      'webhooks', 'invites', 'activity', 'counters', 'workspace_members']
+      .map((t) => stmt(db, `DELETE FROM ${t} WHERE workspace_id = ?`, ws)),
+    stmt(db, `DELETE FROM meta WHERE key = ?`, `rev:${ws}`),
+    stmt(db, `DELETE FROM workspaces WHERE id = ?`, ws),
+  ];
+  return { statements, fileIds };
+}
+
+// Objects in R2 go after the rows: a leftover object is harmless, a row pointing at a missing one isn't.
+async function removeStoredFiles(c, fileIds) {
+  if (!c.env.FILES) return;
+  const keys = fileIds.flatMap((f) => [`f/${f}/orig`, `f/${f}/thumb`, `f/${f}/render`]);
+  for (let i = 0; i < keys.length; i += 900) await c.env.FILES.delete(keys.slice(i, i + 900)).catch((e) => console.error('r2 delete', e));
+}
+
 async function liveInvite(db, token) {
   const inv = await first(db, `SELECT * FROM invites WHERE token_hash = ?`, await sha256hex(String(token || '')));
   if (!inv || inv.used_at || inv.expires_at < now()) throw notFound('This link has expired or was already used. Ask for a new one.');
@@ -354,25 +380,10 @@ export default function (route) {
     const b = await readJson(c).catch(() => ({}));
     if (String(b.confirm_name ?? '').trim() !== w.name.trim()) throw bad('Type the workspace’s name exactly to delete it');
     const { stranded } = await lossCounts(db, w.id, c.user.id);
-    const fileIds = (await all(db, `SELECT id FROM files WHERE workspace_id = ?`, w.id)).map((f) => f.id);
     const ws = w.id;
-    const inWs = (table) => `(SELECT id FROM ${table} WHERE workspace_id = ${ws})`;
-    await db.batch([
-      ...['ticket', 'spec', 'demo'].map((t) => stmt(db, `DELETE FROM comments WHERE parent_type = '${t}' AND parent_id IN ${inWs(t + 's')}`)),
-      stmt(db, `DELETE FROM ticket_reads WHERE ticket_id IN ${inWs('tickets')}`),
-      stmt(db, `DELETE FROM signoffs WHERE spec_id IN ${inWs('specs')}`),
-      stmt(db, `DELETE FROM spec_versions WHERE spec_id IN ${inWs('specs')}`),
-      ...['ticket_links', 'ticket_refs', 'notifications', 'files', 'tickets', 'specs', 'demos', 'milestones', 'views', 'templates',
-        'webhooks', 'invites', 'activity', 'counters', 'workspace_members']
-        .map((t) => stmt(db, `DELETE FROM ${t} WHERE workspace_id = ?`, ws)),
-      stmt(db, `DELETE FROM meta WHERE key = ?`, `rev:${ws}`),
-      stmt(db, `DELETE FROM workspaces WHERE id = ?`, ws),
-    ]);
-    // Objects in R2 go after the rows: a leftover object is harmless, a row pointing at a missing one isn't.
-    if (c.env.FILES) {
-      const keys = fileIds.flatMap((f) => [`f/${f}/orig`, `f/${f}/thumb`, `f/${f}/render`]);
-      for (let i = 0; i < keys.length; i += 900) await c.env.FILES.delete(keys.slice(i, i + 900)).catch((e) => console.error('r2 delete', e));
-    }
+    const gone = await workspaceDeletion(db, ws);
+    await db.batch(gone.statements);
+    await removeStoredFiles(c, gone.fileIds);
     // Anyone whose only workspace this was gets an empty one, so they can still sign in and look around.
     for (const uid of stranded) {
       const u = await first(db, `SELECT name FROM users WHERE id = ?`, uid);
@@ -382,6 +393,72 @@ export default function (route) {
     await useMemberships(c, c.ws && c.ws.id !== ws ? c.ws.id : null);
     return json({ ...(await sessionPayload(c)), deleted_workspace_id: ws });
   }, { anyWs: true });
+
+  // ---- Delete your account ----
+  // Workspaces where you're the only person go (as if deleted from Settings). In the
+  // others you're removed; if you owned one, the person who joined it earliest becomes
+  // owner (there's no way to hand ownership over by hand). The users row is scrubbed,
+  // not deleted: tickets, comments, revisions, sign-offs and activity keep pointing at
+  // its id, and other people's inbox items show it as "Deleted user".
+  async function accountPlan(c) {
+    const db = c.env.DB;
+    const me = await first(db, `SELECT kind FROM users WHERE id = ?`, c.user.id);
+    if (me?.kind !== 'person') throw forbidden('This account can’t be deleted');
+    if (isAdmin(c.env, c.user)) {
+      const others = await all(db, `SELECT email FROM users WHERE kind = 'person' AND disabled = 0 AND id != ?`, c.user.id);
+      if (!others.some((u) => isAdmin(c.env, u))) {
+        throw bad('You’re the only Bench administrator (ADMIN_EMAILS), so this account can’t be deleted. Add another administrator first.');
+      }
+    }
+    const spaces = [];
+    for (const w of c.memberships) {
+      // An existing other owner is picked first, so ownership only moves when it has to.
+      const heir = await first(db,
+        `SELECT u.id, u.name, m.role FROM workspace_members m JOIN users u ON u.id = m.user_id
+          WHERE m.workspace_id = ? AND u.kind = 'person' AND u.disabled = 0 AND u.id != ?
+          ORDER BY m.role = 'owner' DESC, m.created_at, u.id LIMIT 1`, w.id, c.user.id);
+      const action = !heir ? 'delete' : w.role === 'owner' && heir.role !== 'owner' ? 'handover' : 'leave';
+      spaces.push({ id: w.id, name: w.name, action, new_owner: action === 'handover' ? heir.name : undefined, heir_id: heir?.id });
+    }
+    return spaces;
+  }
+
+  route('GET', '/api/account/delete-info', async (c) => {
+    const spaces = await accountPlan(c);
+    return json({ email: c.user.email, workspaces: spaces.map(({ heir_id, ...s }) => s) });
+  }, { anyWs: true, sessionOnly: true });
+
+  route('DELETE', '/api/account', async (c) => {
+    const db = c.env.DB;
+    const b = await readJson(c).catch(() => ({}));
+    if (String(b.confirm_email ?? '').trim().toLowerCase() !== String(c.user.email).toLowerCase()) throw bad('Type your email exactly to delete your account');
+    const uid = c.user.id;
+    const statements = [];
+    const fileIds = [];
+    for (const s of await accountPlan(c)) {
+      if (s.action === 'delete') {
+        const gone = await workspaceDeletion(db, s.id);
+        statements.push(...gone.statements);
+        fileIds.push(...gone.fileIds);
+      } else if (s.action === 'handover') {
+        statements.push(stmt(db, `UPDATE workspace_members SET role = 'owner' WHERE workspace_id = ? AND user_id = ?`, s.id, s.heir_id));
+      }
+    }
+    statements.push(
+      ...['workspace_members', 'sessions', 'api_tokens', 'oauth_grants', 'oauth_codes', 'push_subs', 'notifications', 'ticket_reads']
+        .map((t) => stmt(db, `DELETE FROM ${t} WHERE user_id = ?`, uid)),
+      stmt(db, `DELETE FROM invites WHERE used_at IS NULL AND (created_by = ? OR user_id = ?)`, uid, uid),
+      stmt(db, `DELETE FROM login_codes WHERE email = ?`, c.user.email),
+      stmt(db, `DELETE FROM throttle WHERE key = ?`, 'code-mail:' + c.user.email),
+      // Kept as a husk so old ids still resolve; the email is freed for a new sign-up and nothing can sign in to it.
+      stmt(db, `UPDATE users SET name = 'Deleted user', email = ?, pass_hash = '', notify = '{}', role = 'member', disabled = 1 WHERE id = ?`,
+        `deleted-${uid}@deleted.invalid`, uid),
+    );
+    await db.batch(statements);
+    await removeStoredFiles(c, fileIds);
+    c.ws = null; // nothing to mark as changed, and the old workspace may be gone
+    return json({ ok: true }, 200, { 'set-cookie': await destroySession(c) });
+  }, { anyWs: true, sessionOnly: true });
 
   route('PATCH', '/api/settings', async (c) => {
     const b = await readJson(c);

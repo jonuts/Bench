@@ -502,6 +502,59 @@ function DeleteWorkspace() {
   </div>`;
 }
 
+// ---------- delete account ----------
+
+// Lists what happens to each workspace; the button stays off until the email is typed.
+function DeleteAccount() {
+  const [open, setOpen] = useState(false);
+  const [info, setInfo] = useState(null);
+  const [typed, setTyped] = useState('');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const close = () => { setOpen(false); setInfo(null); setTyped(''); setError(null); };
+  const start = async () => {
+    setOpen(true);
+    try { setInfo(await get('/account/delete-info')); } catch (e) { setError(e); }
+  };
+  const remove = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api('/account', { method: 'DELETE', body: { confirm_email: typed } });
+      clearDrafts();
+      try { for (const k of await caches.keys()) await caches.delete(k); } catch { /* no cache API */ }
+      setState({ session: null });
+      location.hash = '#/';
+    } catch (err) { setError(err); setBusy(false); }
+  };
+  const group = (action) => (info?.workspaces || []).filter((w) => w.action === action);
+  return html`<div>
+    <button class="btn danger" onClick=${start}><${Icon} name="trash-2" size=${15} /> Delete account…</button>
+    ${open && html`<${Modal} title="Delete your account?" onClose=${close}>
+      <form class="form" onSubmit=${remove}>
+        ${!info && !error && html`<p class="muted small">Checking your workspaces…</p>`}
+        ${info && html`<div>
+          ${group('delete').length ? html`<p>Deleted with everything in them, because you’re the only person there:
+            <strong dir="auto">${group('delete').map((w) => w.name).join(', ')}</strong>.</p>` : null}
+          ${group('handover').length ? html`<p>You leave, and the person who joined earliest becomes owner:
+            ${group('handover').map((w, i) => html`${i ? ', ' : ''}<strong dir="auto">${w.name}</strong> (${w.new_owner})`)}.</p>` : null}
+          ${group('leave').length ? html`<p>You leave: <strong dir="auto">${group('leave').map((w) => w.name).join(', ')}</strong>.</p>` : null}
+          <p>What you wrote in workspaces that stay (tickets, comments, spec revisions, sign-offs) stays there, no longer under your name.
+            Your sign-in, API tokens, Claude connection, notifications and unused invite links are removed. Download a backup of each workspace first if you might want it.</p>
+          <p><strong>This can’t be undone.</strong></p>
+          <label class="field"><span class="field-label">Type <strong>${info.email}</strong> to confirm</span>
+            <input type="email" autoFocus autocomplete="off" value=${typed} onInput=${(e) => setTyped(e.target.value)} /></label>
+        </div>`}
+        <${ErrorNote} error=${error} />
+        <div class="form-actions">
+          <button class="btn danger" disabled=${!info || busy || typed.trim().toLowerCase() !== info.email.toLowerCase()}>Delete my account for good</button>
+          <button type="button" class="btn ghost" onClick=${close}>Cancel</button>
+        </div>
+      </form>
+    <//>`}
+  </div>`;
+}
+
 export function SettingsPage({ route }) {
   const st = useStore();
   const section = route?.query.get('s');
@@ -620,6 +673,7 @@ export function SettingsPage({ route }) {
         </div>
         <div class="form-actions"><button class="btn" disabled=${!pw.current_password || pw.new_password.length < 8}>Change password</button></div>
       </form>` : html`<p class="small muted">You sign in with Google or a code sent to this email. There’s no password to remember.</p>`}
+      <${DeleteAccount} />
     <//>
 
     <${Section} id="notifications" title="Notifications" lead="Your Inbox always collects mentions, assignments, and replies on tickets you opened or own. Choose what also reaches your phone or email.">
@@ -667,7 +721,7 @@ export function SettingsPage({ route }) {
       <p><button class="btn small" onClick=${() => setState({ shortcuts: true })}><${Icon} name="keyboard" size=${14} /> Show shortcuts</button></p>
     <//>
 
-    <${Section} title="Backup" lead=${`A JSON file with every ticket, comment, spec revision, demo and milestone in ${s.workspace_name}. Images stay in R2.`}>
+    <${Section} title="Backup" lead=${`A JSON file with every ticket, comment, spec revision, sign-off, demo, milestone, link, saved view, template and activity entry in ${s.workspace_name}, plus the names and sizes of its files. The files themselves (screens, images, attachments) aren’t in it: download the ones you need from their tickets.`}>
       <p><a class="btn" href=${`/api/export?ws=${workspace()?.id}`} download><${Icon} name="download" size=${15} /> Download backup</a></p>
     <//>
 

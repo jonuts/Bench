@@ -75,6 +75,7 @@ and R2 (images), all on the free tier.
   through an invite link, using their existing password.
 - JSON backup per workspace from Settings.
 - **Delete a workspace** (Settings, owner only): the dialog counts what will be lost and wants the name typed. Your last workspace can’t be deleted.
+- **Delete your account** (Settings → Your account): workspaces where you’re the only person are deleted; in shared ones you leave (the earliest-joined member becomes owner if you owned it) and what you wrote stays, shown as “Someone”. The dialog lists each workspace and wants your email typed.
 
 ## Deploy (about 5 minutes)
 
@@ -164,6 +165,9 @@ The Workers Free plan includes 10 minutes of browser time a day (at most one cap
   `npm run reset-link -- you@example.com https://your-bench.pages.dev`.
 - Uploaded files and demos are only served to signed-in users. Demos run in a sandbox,
   so their scripts can't reach Bench or your session.
+- Anyone can download a backup of a workspace they’re in, and delete their own account (signed in to the app only; API tokens and
+  connected apps can’t). That removes their sessions, tokens, app connections, push subscriptions, inbox and open invite links,
+  and frees their email for a new sign-up. The only administrator (`ADMIN_EMAILS`) can’t delete their account.
 - Want a second lock? Put the site behind Cloudflare Access (Zero Trust → Access →
   Applications), free for up to 50 people.
 
@@ -358,7 +362,8 @@ Settings → Import adds to the current workspace (nothing is replaced):
 
 ## Backups
 
-Settings → **Download backup** gives a JSON file of everything except image bytes.
+Settings → **Download backup** (any member) gives a JSON file of everything in the workspace except the
+contents of uploaded files (their names and sizes are in it; download the files themselves from their tickets).
 For a full database copy: `npx wrangler d1 export bench-db --remote --output bench.sql`.
 
 ## How it's built
