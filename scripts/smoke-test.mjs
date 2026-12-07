@@ -170,6 +170,33 @@ ok(mw.tickets.length === 2 && new Set(mw.tickets.map((t) => t.workspace_id)).siz
 // due filters
 ok((await A.get('/tickets?q=due:2026-12')).tickets.every((t) => t.due_date.startsWith('2026-12')) && (await A.get('/tickets?q=due:2026-11')).tickets.length === 0, 'due month filter');
 
+// "overdue" counts from the person's local date (x-bench-today), within a day of UTC's
+{
+  const day = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const localdue = (await A.post('/tickets', { title: 'Localdue check', due_date: day(0) })).ticket;
+  const view = (await A.post('/views', { name: 'Localdue overdue', query: 'Localdue due:overdue' })).view;
+  const n = async (q, date) => (await A.call('GET', '/tickets?q=' + encodeURIComponent('Localdue ' + q), undefined, date === undefined ? {} : { 'x-bench-today': date })).tickets.length;
+  const viewCount = async (date) => (await A.call('GET', '/views', undefined, { 'x-bench-today': date })).views.find((v) => v.id === view.id).count;
+  // Run again if UTC midnight passes mid-check.
+  for (let tries = 0; tries < 2; tries++) {
+    const start = day(0);
+    if (start !== localdue.due_date) await A.patch('/tickets/' + localdue.number, { due_date: start });
+    const r = {
+      tomorrow: await n('due:overdue', day(1)), today: await n('due:overdue', day(0)), none: await n('due:overdue'),
+      garbage: await n('due:overdue', 'tomorrow'), far: await n('due:overdue', day(5)), loose: await n('due:overdue', day(1) + 'x'),
+      dueToday: await n('due:today', day(1)), soon: await n('due:soon', day(-1)), view: await viewCount(day(1)),
+    };
+    if (day(0) !== start) continue;
+    ok(r.tomorrow === 1 && r.view === 1, 'due:overdue with tomorrow as local date (search and saved view count)');
+    ok(r.today === 0 && r.none === 0, 'due:overdue with today or no local date');
+    ok(r.garbage === 0 && r.far === 0 && r.loose === 0, 'bad or far local date ignored, UTC used');
+    ok(r.dueToday === 0 && r.soon === 1, 'due:today and due:soon follow the local date');
+    break;
+  }
+  await A.del('/tickets/' + localdue.number);
+  await A.del('/views/' + view.number);
+}
+
 // templates CRUD
 const nt = await A.post('/templates', { name: 'Weekly review', kind: 'task', body: '- [ ] inbox zero', tags: 'ops' });
 await A.patch('/templates/' + nt.template.number, { name: 'Weekly review 2' });

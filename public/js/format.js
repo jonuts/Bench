@@ -70,9 +70,12 @@ export function dayLabel(iso) {
   return d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
+// Today in the person's own time zone, YYYY-MM-DD. The server gets it too (api.js).
+export const localToday = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 export function dueInfo(due, status) {
   if (!due) return null;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   const overdue = due < today && !isClosed(status);
   return { label: due === today ? 'Due today' : `Due ${shortDate(due)}`, overdue, today: due === today };
 }

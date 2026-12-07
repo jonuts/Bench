@@ -2,7 +2,7 @@
 
 import { html, useEffect, useState } from 'preact';
 import { del, patch, post } from '../api.js';
-import { shortDate } from '../format.js';
+import { localToday, shortDate } from '../format.js';
 import { refreshMilestones, ticketsUrl, useStore } from '../store.js';
 import { Empty, Icon, Loading, Markdown, toast } from '../ui.js';
 
@@ -54,7 +54,7 @@ export function MilestonesPage() {
   const archive = async (m) => {
     try { await patch(`/milestones/${m.number}`, { archived: !m.archived_at }); refreshMilestones(); toast(m.archived_at ? 'Restored' : 'Archived. Find it at the bottom of this page.'); } catch (e) { toast(e.message, 'error'); }
   };
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   const open = st.milestones.filter((m) => !m.completed_at && !m.archived_at);
   const done = st.milestones.filter((m) => m.completed_at && !m.archived_at);
   const archived = st.milestones.filter((m) => m.archived_at);
