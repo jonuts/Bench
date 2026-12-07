@@ -153,9 +153,10 @@ async function spawnNext(c, t) {
   const row = await first(db,
     `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, assignee_id, milestone_id, spec_id, tags, due_date, page_url,
        position, parent_id, repeat, created_by, updated_by, created_at, updated_at)
-     VALUES (?, (SELECT COALESCE(MAX(number), 0) + 1 FROM tickets WHERE workspace_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, number`,
-    c.ws.id, c.ws.id, t.title, untick(t.body), t.kind, status, t.priority, t.assignee_id, milestone, t.spec_id,
+     VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    c.ws.id, t.title, untick(t.body), t.kind, status, t.priority, t.assignee_id, milestone, t.spec_id,
     t.tags, due, t.page_url, await topPosition(c, status), t.parent_id, t.repeat, c.user?.id ?? null, c.user?.id ?? null, ts, ts);
+  row.number = (await first(db, `SELECT number FROM tickets WHERE id = ?`, row.id)).number; // set by the tickets_number_new trigger
   await run(db, `UPDATE tickets SET repeat = '' WHERE id = ?`, t.id);
   await run(db, `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at, via) VALUES ('ticket', ?, ?, '', ?, ?, ?)`,
     t.id, c.user?.id ?? null, JSON.stringify([{ field: 'repeat_next', to: row.number }]), ts, c.via || null);
@@ -222,10 +223,6 @@ export async function getTicket(c, number) {
   const t = await first(c.env.DB, `SELECT * FROM tickets WHERE workspace_id = ? AND number = ?`, c.ws.id, number);
   if (!t) throw notFound(`Ticket #${number} doesn’t exist in this workspace (it may have been deleted)`);
   return t;
-}
-
-export async function nextNumber(c) {
-  return (await first(c.env.DB, `SELECT COALESCE(MAX(number), 0) + 1 AS n FROM tickets WHERE workspace_id = ?`, c.ws.id)).n;
 }
 
 // Shared by single edits, bulk edits and GitHub: writes the fields, records
@@ -316,10 +313,11 @@ export default function (route) {
     const row = await first(db,
       `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, assignee_id, milestone_id, spec_id, spec_ref, tags, due_date, page_url,
          position, parent_id, repeat, created_by, updated_by, created_at, updated_at, closed_at)
-       VALUES (?, (SELECT COALESCE(MAX(number), 0) + 1 FROM tickets WHERE workspace_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, number`,
-      c.ws.id, c.ws.id, f.title, f.body || '', f.kind || 'task', status, f.priority || 'normal', f.assignee_id ?? null, f.milestone_id ?? null,
+       VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      c.ws.id, f.title, f.body || '', f.kind || 'task', status, f.priority || 'normal', f.assignee_id ?? null, f.milestone_id ?? null,
       f.spec_id ?? null, f.spec_id ? f.spec_ref || '' : '', f.tags || '', f.due_date ?? null, f.page_url || '', await topPosition(c, status), f.parent_id ?? null, f.repeat || '',
       c.user.id, c.user.id, t, t, CLOSED.includes(status) ? t : null);
+    row.number = (await first(db, `SELECT number FROM tickets WHERE id = ?`, row.id)).number; // set by the tickets_number_new trigger
     const fileIds = (Array.isArray(b.file_ids) ? b.file_ids : []).map(id).filter(Boolean).slice(0, 50);
     if (fileIds.length) {
       await run(db,

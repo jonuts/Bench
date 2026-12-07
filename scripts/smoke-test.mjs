@@ -116,6 +116,13 @@ list = (await A.get('/tickets?q=' + encodeURIComponent('tag:brands priority:high
 ok(list.length === 3 && list.every((t) => t.tags === 'brands' && t.assignee_id === dana), 'bulk applied');
 await A.post('/tickets/bulk', { numbers: [nums[2]], delete: true });
 ok((await A.get('/tickets?q=tag:brands')).tickets.length === 2, 'bulk delete');
+// numbers of deleted tickets are never given out again
+const afterDel = (await A.post('/tickets', { title: 'After delete' })).ticket;
+ok(afterDel.number === nums[2] + 1, `after deleting the newest (#${nums[2]}) the next ticket is #${afterDel.number}`);
+const sub = (await A.post('/tickets', { title: 'Sub one', parent_number: afterDel.number })).ticket;
+await A.del('/tickets/' + sub.number);
+const sub2 = (await A.post('/tickets', { title: 'Sub two', parent_number: afterDel.number })).ticket;
+ok(sub2.number === sub.number + 1 && sub2.parent_id === afterDel.id, 'subtask after a deleted subtask gets a new number');
 
 // move between workspaces
 const ws2 = (await A.post('/workspaces', { name: 'Personal projects' })).workspace.id;
@@ -124,6 +131,12 @@ ok(mv.workspace_id === ws2 && mv.number === 1, 'moved to new ws as #1');
 A.setWs(ws2);
 const moved = await A.get('/tickets/1');
 ok(moved.ticket.assignee_id === null && moved.timeline.some((c) => (c.changes || '').includes('moved')), 'moved ticket: assignee cleared (Dana not in ws2), note added');
+await A.del('/tickets/1');
+ok((await A.post('/tickets', { title: 'After the moved one' })).ticket.number === 2, 'deleting the moved #1 doesn’t free #1');
+A.setWs(ws1);
+const mv2 = await A.post(`/tickets/${afterDel.number}/move`, { workspace_id: ws2 });
+A.setWs(ws2);
+ok(mv2.number === 3 && (await A.get('/tickets/3')).timeline.some((c) => (c.changes || '').includes('Personal projects #3')), 'next ticket moved in is #3, note says so');
 A.setWs(ws1);
 err = await B.call('POST', `/tickets/${nums[1]}/move`, { workspace_id: ws2 }, { allowFail: true });
 ok(err.error, 'Dana can’t move into a workspace she’s not in');
@@ -215,6 +228,10 @@ ok(impParent.ticket.title === 'Parent ticket' && impParent.subtasks.length === 2
 // CSV-style import
 const csvImp = await A.post('/import', { tickets: [{ title: 'From CSV', status: 'todo', assignee: 'jonah@example.com', tags: 'a b', due_date: '2026-12-20' }] });
 ok(csvImp.counts.tickets === 1, 'csv-style import');
+const maxImported = Math.max(...exp.tickets.map((t) => t.number));
+const csvT = (await A.get('/tickets?q=' + encodeURIComponent('"From CSV"'))).tickets[0];
+ok(csvT?.number === maxImported + 1, `after an import keeping numbers up to #${maxImported}, the CSV ticket is #${csvT?.number}`);
+ok((await A.post('/tickets', { title: 'After import' })).ticket.number === maxImported + 2, 'and the next new ticket follows it');
 A.setWs(ws1);
 
 // notify prefs + push key
