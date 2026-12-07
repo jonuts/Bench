@@ -8,7 +8,7 @@
 import { handle } from './app.js';
 import { ensureSchema } from './db.js';
 import { reportError } from './errors.js';
-import { specHasLine } from './util.js';
+import { SERVER_ERROR, specHasLine } from './util.js';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const CORS = {
@@ -666,7 +666,7 @@ async function dispatch(msg, api) {
         if (e instanceof ToolError) return rpcResult(id, { content: [{ type: 'text', text: e.message }], isError: true });
         console.error('mcp tool', params.name, e);
         api.report?.(e, params.name);
-        return rpcResult(id, { content: [{ type: 'text', text: 'Bench hit an error: ' + (e?.message || e) }], isError: true });
+        return rpcResult(id, { content: [{ type: 'text', text: SERVER_ERROR }], isError: true });
       }
     }
     case 'resources/list': return rpcResult(id, { resources: [] });

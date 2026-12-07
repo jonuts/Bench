@@ -10,6 +10,8 @@ export class HttpError extends Error {
     this.headers = headers;
   }
 }
+// What people see for an unexpected error; the details go to reportError.
+export const SERVER_ERROR = 'Something went wrong on our side. Try again.';
 export const bad = (msg) => new HttpError(400, msg);
 export const notFound = (msg = 'Not found') => new HttpError(404, msg);
 export const forbidden = (msg = 'Not allowed') => new HttpError(403, msg);
