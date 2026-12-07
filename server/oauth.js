@@ -15,7 +15,7 @@ import { reportError } from './errors.js';
 import { createSession, getSessionUser, verifyPassword, checkThrottle, bumpThrottle, clearThrottle, clientIp, hit } from './auth.js';
 import { ensureSchema } from './db.js';
 import { authMethods, checkCode, sendCode } from './login.js';
-import { HttpError, all, first, json, now, randomToken, run, sha256hex } from './util.js';
+import { HttpError, SERVER_ERROR, all, first, json, now, randomToken, run, sha256hex } from './util.js';
 
 const ACCESS_SECONDS = 24 * 3600;
 const CODE_SECONDS = 600;
@@ -431,6 +431,6 @@ export async function handleOAuth(request, env, ctx) {
   } catch (e) {
     console.error(e);
     reportError(env, ctx, { source: 'server', message: e?.message || String(e), stack: e?.stack, where: `${request.method} ${url.pathname}` });
-    return json({ error: 'server_error', error_description: e?.message || String(e) }, 500, CORS);
+    return json({ error: 'server_error', error_description: e instanceof HttpError ? e.message : SERVER_ERROR }, 500, CORS);
   }
 }

@@ -205,12 +205,12 @@ export default function (route) {
     const origin = requestOrigin(c);
     const fail = (status, error) => json({ error }, status, cors(origin));
     let ctx;
-    try { ctx = await widgetWorkspace(c); } catch (e) { return fail(404, e.message); }
+    try { ctx = await widgetWorkspace(c); } catch (e) { if (!(e instanceof HttpError)) throw e; return fail(404, e.message); }
     const { ws, settings, allowed } = ctx;
     if (!settings.enabled) return fail(403, 'The feedback button is switched off.');
     if (!allowed) return fail(403, 'This site isn’t allowed to send feedback here.');
     const ip = c.request.headers.get('cf-connecting-ip') || 'local';
-    try { await checkThrottle(db, 'widget:' + ip); } catch (e) { return fail(429, e.message); }
+    try { await checkThrottle(db, 'widget:' + ip); } catch (e) { if (!(e instanceof HttpError)) throw e; return fail(429, e.message); }
     await bumpThrottle(db, 'widget:' + ip);
 
     let form;

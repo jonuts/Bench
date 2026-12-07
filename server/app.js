@@ -11,7 +11,7 @@ import relations from './routes/relations.js';
 import specs from './routes/specs.js';
 import tickets from './routes/tickets.js';
 import widget from './routes/widget.js';
-import { HttpError, first, json, now, run, sha256hex } from './util.js';
+import { HttpError, SERVER_ERROR, first, json, now, run, sha256hex } from './util.js';
 
 const routes = [];
 
@@ -120,6 +120,6 @@ export async function handle(request, env, ctx, opts = {}) {
     }
     console.error(e);
     reportError(env, ctx, { source: 'server', message: e && e.message ? e.message : String(e), stack: e && e.stack, where: `${request.method} ${c.routePattern || url.pathname}` });
-    return json({ error: 'Something went wrong on the server: ' + (e && e.message ? e.message : String(e)) }, 500);
+    return json({ error: SERVER_ERROR }, 500); // details (often SQL) only go to reportError
   }
 }

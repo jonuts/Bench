@@ -35,4 +35,16 @@ ok((await call('b', 'GET', '/errors')).s === 403, 'non-admin gets 403');
 { const s = (await call('x', 'GET', '/errors')).s; ok(s === 401 || s === 403, 'signed-out list refused (' + s + ')'); }
 ok((await call('b', 'DELETE', '/errors/' + g.id)).s === 403, 'non-admin cannot delete');
 ok((await call('a', 'DELETE', '/errors/' + g.id)).s < 300, 'admin can delete');
+
+// An unexpected server error (here a real D1 one: a search with more terms than SQLite
+// takes variables) shows people a fixed message, no SQL, and is still recorded.
+// If long searches get fixed one day, swap in another request that fails the same way.
+const long = Array.from({ length: 150 }, (_, i) => 'word' + i).join(' ');
+const boom = await call('a', 'GET', '/tickets?q=' + encodeURIComponent(long));
+ok(boom.s === 500, 'unexpected error is a 500 (got ' + boom.s + ')');
+ok(boom.j?.error === 'Something went wrong on our side. Try again.', 'fixed message (got ' + JSON.stringify(boom.j) + ')');
+ok(!/SQL|D1_|SELECT/i.test(JSON.stringify(boom.j)), 'no SQL in the reply');
+const srv = ((await call('a', 'GET', '/errors')).j?.errors || []).find((r) => r.source === 'server' && /SQL/.test(r.message));
+ok(srv && /tickets/.test(srv.path), 'details still recorded for the admin (' + (srv && srv.message) + ')');
+{ const r = await call('a', 'GET', '/tickets/999999'); ok(r.s === 404 && /doesn’t exist/.test(r.j?.error), 'expected errors keep their own message'); }
 console.log(fails ? fails + ' FAILED' : 'all passed'); process.exit(fails ? 1 : 0);
