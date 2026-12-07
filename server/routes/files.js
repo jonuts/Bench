@@ -5,7 +5,7 @@
 import { rateLimit } from '../auth.js';
 import { byNumber, logActivity, own } from '../db.js';
 import { recordChanges, touchTicket } from './tickets.js';
-import { HttpError, all, bad, first, id, json, notFound, now, oneOf, readJson, run, str } from '../util.js';
+import { HttpError, IMAGE_TYPE, all, bad, first, goodThumb, id, json, notFound, now, oneOf, readJson, run, str } from '../util.js';
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const QUOTA_BYTES = 1024 * 1024 * 1024; // per workspace; STORAGE_QUOTA_MB overrides it
@@ -54,9 +54,14 @@ function needBucket(c) {
 // and any half-written bytes, and tell the person to try again.
 async function dropFile(c, fileId, err) {
   console.error('r2 put failed', err);
+  await discardFile(c, fileId);
+  throw new HttpError(502, 'The upload didn’t go through. Try again.');
+}
+
+// The row and any bytes of a file whose upload failed (feedback keeps its ticket and uses this alone).
+export async function discardFile(c, fileId) {
   await run(c.env.DB, `DELETE FROM files WHERE id = ?`, fileId);
   await c.env.FILES.delete([`f/${fileId}/orig`, `f/${fileId}/thumb`]).catch(() => {});
-  throw new HttpError(502, 'The upload didn’t go through. Try again.');
 }
 
 const getFile = (c, number) => byNumber(c, 'files', number, 'That file');
@@ -100,17 +105,17 @@ export default function (route) {
       if (p) own(c, p);
     }
     const parent = type ? await parentInfo(c, type, pid) : null;
-    const thumb = form.get('thumb');
+    const thumb = goodThumb(form.get('thumb')) ? form.get('thumb') : null;
     const t = now();
     const row = await first(db,
       `INSERT INTO files (workspace_id, name, content_type, size, width, height, has_thumb, parent_type, parent_id, created_by, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
       c.ws.id, str(file.name || 'file', 200) || 'file', str(file.type || 'application/octet-stream', 120), file.size,
-      id(form.get('width')), id(form.get('height')), thumb && thumb.size ? 1 : 0,
+      id(form.get('width')), id(form.get('height')), thumb ? 1 : 0,
       parent ? type : null, parent ? parent.id : null, c.user.id, t, t);
     try {
       await bucket.put(`f/${row.id}/orig`, file, { httpMetadata: { contentType: file.type || 'application/octet-stream' } });
-      if (thumb && thumb.size) await bucket.put(`f/${row.id}/thumb`, thumb, { httpMetadata: { contentType: thumb.type || 'image/jpeg' } });
+      if (thumb) await bucket.put(`f/${row.id}/thumb`, thumb, { httpMetadata: { contentType: thumb.type } });
     } catch (e) {
       await dropFile(c, row.id, e);
     }
@@ -204,10 +209,12 @@ export default function (route) {
     const variant = oneOf(c.params.variant, ['thumb', 'render'], 'variant');
     await rateLimit(db, 'upload:' + c.user.id, 80, 10 * 60, 'uploads');
     const f = await getFile(c, id(c.params.id));
-    const buf = await c.request.arrayBuffer();
-    if (!buf.byteLength) throw bad('Empty image');
-    if (buf.byteLength > MAX_BYTES * 2) throw bad('Image too large');
-    await bucket.put(`f/${f.id}/${variant}`, buf, { httpMetadata: { contentType: c.request.headers.get('content-type') || 'image/png' } });
+    const img = new Blob([await c.request.arrayBuffer()], { type: c.request.headers.get('content-type') || '' });
+    if (!img.size) throw bad('Empty image');
+    if (img.size > MAX_BYTES * 2) throw bad('Image too large');
+    // Same rule as thumbs sent with an upload; a render is full size, so only its type is checked.
+    if (variant === 'thumb' ? !goodThumb(img) : !IMAGE_TYPE.test(img.type)) throw bad('Send a PNG, JPEG or WebP image (a thumbnail under 1 MB)');
+    await bucket.put(`f/${f.id}/${variant}`, img, { httpMetadata: { contentType: img.type } });
     await run(db, `UPDATE files SET has_${variant} = 1, updated_at = ? WHERE id = ?`, now(), f.id);
     return json({ file: await fileById(c, f.id) });
   });
@@ -215,8 +222,9 @@ export default function (route) {
   route('DELETE', '/api/files/:id/render', async (c) => {
     const db = c.env.DB;
     const f = await getFile(c, id(c.params.id));
-    if (c.env.FILES) await c.env.FILES.delete(`f/${f.id}/render`);
+    // Rows before bytes: a leftover object is harmless, a row pointing at a missing one isn't.
     await run(db, `UPDATE files SET has_render = 0, updated_at = ? WHERE id = ?`, now(), f.id);
+    if (c.env.FILES) await c.env.FILES.delete(`f/${f.id}/render`).catch((e) => console.error('r2 delete', e));
     return json({ file: await fileById(c, f.id) });
   });
 
@@ -257,8 +265,8 @@ export default function (route) {
   route('DELETE', '/api/files/:id', async (c) => {
     const db = c.env.DB;
     const f = await getFile(c, id(c.params.id));
-    if (c.env.FILES) await c.env.FILES.delete([`f/${f.id}/orig`, `f/${f.id}/thumb`, `f/${f.id}/render`]);
     await run(db, `DELETE FROM files WHERE id = ?`, f.id);
+    if (c.env.FILES) await c.env.FILES.delete([`f/${f.id}/orig`, `f/${f.id}/thumb`, `f/${f.id}/render`]).catch((e) => console.error('r2 delete', e));
     return json({ ok: true });
   });
 
