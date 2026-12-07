@@ -5,7 +5,7 @@ import { byNumber, agentId, getMemberships, logActivity } from '../db.js';
 import {
   KINDS, LINK_KINDS, PRIORITIES, all, bad, first, forbidden, has, id, json, normalizeTags, notFound, now, oneOf, readJson, run, str,
 } from '../util.js';
-import { applyUpdate, cleanFields, deleteTicket, getTicket, nextNumber, recordChanges, topPosition } from './tickets.js';
+import { applyUpdate, cleanFields, deleteTicket, getTicket, recordChanges, topPosition } from './tickets.js';
 
 // Moves one ticket (with its comments and files) to another workspace you're in.
 async function moveTicket(c, t, target) {
@@ -14,25 +14,25 @@ async function moveTicket(c, t, target) {
   const assignee = t.assignee_id
     ? await first(db, `SELECT user_id FROM workspace_members WHERE workspace_id = ? AND user_id = ?`, target.id, t.assignee_id)
     : null;
-  // Number it in the target workspace.
   const prevWs = c.ws;
   c.ws = target;
-  const number = await nextNumber(c);
   const position = await topPosition(c, t.status);
   c.ws = prevWs;
   const ts = now();
   const files = await all(db, `SELECT id, number FROM files WHERE parent_type = 'ticket' AND parent_id = ?`, t.id);
   await db.batch([
-    db.prepare(`UPDATE tickets SET workspace_id = ?, number = ?, position = ?, assignee_id = ?, milestone_id = NULL, spec_id = NULL,
-      parent_id = NULL, updated_at = ?, updated_by = ? WHERE id = ?`).bind(target.id, number, position, assignee ? t.assignee_id : null, ts, c.user.id, t.id),
+    // number = 0: the tickets_number_moved trigger numbers it in the target workspace.
+    db.prepare(`UPDATE tickets SET workspace_id = ?, number = 0, position = ?, assignee_id = ?, milestone_id = NULL, spec_id = NULL,
+      parent_id = NULL, updated_at = ?, updated_by = ? WHERE id = ?`).bind(target.id, position, assignee ? t.assignee_id : null, ts, c.user.id, t.id),
     db.prepare(`UPDATE tickets SET parent_id = NULL WHERE parent_id = ?`).bind(t.id),
     db.prepare(`DELETE FROM ticket_links WHERE from_id = ? OR to_id = ?`).bind(t.id, t.id),
     db.prepare(`UPDATE files SET workspace_id = ?, number = 0 WHERE parent_type = 'ticket' AND parent_id = ?`).bind(target.id, t.id),
     db.prepare(`UPDATE ticket_refs SET workspace_id = ? WHERE ticket_id = ?`).bind(target.id, t.id),
     db.prepare(`DELETE FROM notifications WHERE target_type = 'ticket' AND target_id = ?`).bind(t.id),
-    db.prepare(`INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at, via) VALUES ('ticket', ?, ?, '', ?, ?, ?)`)
-      .bind(t.id, c.user.id, JSON.stringify([{ field: 'moved', from: `${from.name} #${t.number}`, to: `${target.name} #${number}` }]), ts, c.via || null),
   ]);
+  const { number } = await first(db, `SELECT number FROM tickets WHERE id = ?`, t.id);
+  await run(db, `INSERT INTO comments (parent_type, parent_id, user_id, body, changes, created_at, via) VALUES ('ticket', ?, ?, '', ?, ?, ?)`,
+    t.id, c.user.id, JSON.stringify([{ field: 'moved', from: `${from.name} #${t.number}`, to: `${target.name} #${number}` }]), ts, c.via || null);
   await renumberEmbeds(db, t.id, files);
   await logActivity(c, { verb: 'moved', type: 'ticket', targetId: t.id, title: t.title, data: { number: t.number, to: target.name } });
   c.ws = target;

@@ -9,7 +9,7 @@ import {
   CLOSED, HttpError, KINDS, PRIORITIES, STATUSES, all, bad, dateOrNull, first, id, json, normalizeTags,
   notFound, now, randomToken, readJson, run, sha256hex, str,
 } from '../util.js';
-import { applyUpdate, nextNumber } from './tickets.js';
+import { applyUpdate } from './tickets.js';
 
 const LEVELS = ['off', 'mentions', 'all'];
 
@@ -395,17 +395,19 @@ async function importData(c, data) {
     counts.demos++;
   }
 
-  // Keep the original numbers when the workspace has no tickets yet.
-  const empty = !(await first(db, `SELECT id FROM tickets WHERE workspace_id = ? LIMIT 1`, ws.id));
+  // Keep the original numbers when the workspace has never had a ticket (no counter yet, so
+  // none can be reused; the tickets_number_kept trigger moves the counter up to them).
+  // Otherwise number 0 lets the tickets_number_new trigger number them.
+  const empty = !(await first(db, `SELECT last FROM counters WHERE workspace_id = ? AND kind = 'tickets'`, ws.id));
   const tickets = [...list('tickets')].sort((a, b) => (Number(a.number) || 0) - (Number(b.number) || 0));
   const usedNumbers = new Set();
-  let nextNum = await nextNumber(c);
+  let nextNum = 1;
   const tMap = new Map();
   const parents = [];
   let pos = 0;
   for (const t of tickets) {
-    let number = empty && id(t.number) && !usedNumbers.has(id(t.number)) ? id(t.number) : null;
-    if (!number) { while (usedNumbers.has(nextNum)) nextNum++; number = nextNum++; }
+    let number = empty && id(t.number) && !usedNumbers.has(id(t.number)) ? id(t.number) : 0;
+    if (empty && !number) { while (usedNumbers.has(nextNum)) nextNum++; number = nextNum++; }
     usedNumbers.add(number);
     if (number >= nextNum) nextNum = number + 1;
     const status = STATUSES.includes(t.status) ? t.status : 'new';

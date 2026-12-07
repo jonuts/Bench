@@ -304,9 +304,31 @@ async function renumberReferences(db) {
     .replace(/((?:^|\s)-?(?:milestone|ms):"?)(\d+)/gi, swap('milestones', ws)));
   return out;
 }
+// V12: tickets get their numbers from the counter as well. They used
+// MAX(number) + 1, so deleting the newest ticket gave its number to the next one.
+// The counter starts at the highest number in use or in the activity log
+// (tickets deleted or moved out before now), so those numbers aren't reused either.
+const V12 = [
+  `INSERT INTO counters (workspace_id, kind, last)
+     SELECT workspace_id, 'tickets', MAX(number) FROM tickets WHERE number > 0 GROUP BY workspace_id
+     ON CONFLICT (workspace_id, kind) DO UPDATE SET last = MAX(last, excluded.last)`,
+  `INSERT INTO counters (workspace_id, kind, last)
+     SELECT workspace_id, 'tickets', MAX(n) FROM (
+       SELECT workspace_id, CASE WHEN json_valid(data) THEN CAST(json_extract(data, '$.number') AS INTEGER) END AS n
+         FROM activity WHERE target_type = 'ticket' AND verb IN ('created', 'deleted', 'moved'))
+     WHERE n > 0 GROUP BY workspace_id
+     ON CONFLICT (workspace_id, kind) DO UPDATE SET last = MAX(last, excluded.last)`,
+  `CREATE TRIGGER IF NOT EXISTS tickets_number_new AFTER INSERT ON tickets WHEN NEW.number = 0 BEGIN ${bump('tickets')} END`,
+  `CREATE TRIGGER IF NOT EXISTS tickets_number_moved AFTER UPDATE OF workspace_id ON tickets WHEN NEW.number = 0 BEGIN ${bump('tickets')} END`,
+  // Imports that keep their numbers: the counter never falls behind a number in use.
+  `CREATE TRIGGER IF NOT EXISTS tickets_number_kept AFTER INSERT ON tickets WHEN NEW.number > 0 BEGIN
+     INSERT INTO counters (workspace_id, kind, last) VALUES (NEW.workspace_id, 'tickets', NEW.number)
+       ON CONFLICT (workspace_id, kind) DO UPDATE SET last = MAX(last, excluded.last); END`,
+];
+
 const AFTER = { 11: renumberReferences };
 
-const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11];
+const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12];
 
 let ready = false;
 

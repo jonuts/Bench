@@ -98,8 +98,9 @@ export async function createFeedbackTicket(c, ws, f) {
     const row = await first(db,
       `INSERT INTO tickets (workspace_id, number, title, body, kind, status, priority, tags, page_url, position, source, reporter,
          created_by, updated_by, created_at, updated_at)
-       VALUES (?, (SELECT COALESCE(MAX(number), 0) + 1 FROM tickets WHERE workspace_id = ?), ?, ?, 'feedback', 'new', 'normal', '', ?, ?, ?, ?, NULL, NULL, ?, ?) RETURNING id, number`,
-      ws.id, ws.id, title, body, pageUrl, await topPosition(c, 'new'), f.source, reporter, t, t);
+       VALUES (?, 0, ?, ?, 'feedback', 'new', 'normal', '', ?, ?, ?, ?, NULL, NULL, ?, ?) RETURNING id`,
+      ws.id, title, body, pageUrl, await topPosition(c, 'new'), f.source, reporter, t, t);
+    row.number = (await first(db, `SELECT number FROM tickets WHERE id = ?`, row.id)).number; // set by the tickets_number_new trigger
 
     if (shot && c.env.FILES) {
       // A thumb we won't store must not be marked as saved: has_thumb serves it instead of the screenshot.
