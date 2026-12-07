@@ -217,6 +217,25 @@ export async function touchTicket(db, ticketId, userId) {
   await run(db, `UPDATE tickets SET updated_at = ?, updated_by = ? WHERE id = ?`, now(), userId, ticketId);
 }
 
+// Deletes a ticket with its files (rows and R2 objects), comments, reads, links, refs and
+// notifications; its subtasks stay, without a parent. Single and bulk delete both use it.
+export async function deleteTicket(c, t) {
+  const db = c.env.DB;
+  const files = await all(db, `SELECT id FROM files WHERE parent_type = 'ticket' AND parent_id = ?`, t.id);
+  if (files.length && c.env.FILES) await c.env.FILES.delete(files.flatMap((f) => [`f/${f.id}/orig`, `f/${f.id}/thumb`, `f/${f.id}/render`]));
+  await db.batch([
+    db.prepare(`DELETE FROM files WHERE parent_type = 'ticket' AND parent_id = ?`).bind(t.id),
+    db.prepare(`DELETE FROM comments WHERE parent_type = 'ticket' AND parent_id = ?`).bind(t.id),
+    db.prepare(`DELETE FROM ticket_reads WHERE ticket_id = ?`).bind(t.id),
+    db.prepare(`DELETE FROM ticket_links WHERE from_id = ? OR to_id = ?`).bind(t.id, t.id),
+    db.prepare(`DELETE FROM ticket_refs WHERE ticket_id = ?`).bind(t.id),
+    db.prepare(`DELETE FROM notifications WHERE target_type = 'ticket' AND target_id = ?`).bind(t.id),
+    db.prepare(`UPDATE tickets SET parent_id = NULL WHERE parent_id = ?`).bind(t.id),
+    db.prepare(`DELETE FROM tickets WHERE id = ?`).bind(t.id),
+  ]);
+  await logActivity(c, { verb: 'deleted', type: 'ticket', targetId: t.id, title: t.title, data: { number: t.number } });
+}
+
 // URLs and #refs use the ticket's number within the current workspace.
 export async function getTicket(c, number) {
   const t = await first(c.env.DB, `SELECT * FROM tickets WHERE workspace_id = ? AND number = ?`, c.ws.id, number);
@@ -366,23 +385,7 @@ export default function (route) {
   });
 
   route('DELETE', '/api/tickets/:id', async (c) => {
-    const db = c.env.DB;
-    const ticket = await getTicket(c, id(c.params.id));
-    const files = await all(db, `SELECT id FROM files WHERE parent_type = 'ticket' AND parent_id = ?`, ticket.id);
-    if (files.length && c.env.FILES) {
-      await c.env.FILES.delete(files.flatMap((f) => [`f/${f.id}/orig`, `f/${f.id}/thumb`, `f/${f.id}/render`]));
-    }
-    await db.batch([
-      db.prepare(`DELETE FROM files WHERE parent_type = 'ticket' AND parent_id = ?`).bind(ticket.id),
-      db.prepare(`DELETE FROM comments WHERE parent_type = 'ticket' AND parent_id = ?`).bind(ticket.id),
-      db.prepare(`DELETE FROM ticket_reads WHERE ticket_id = ?`).bind(ticket.id),
-      db.prepare(`DELETE FROM ticket_links WHERE from_id = ? OR to_id = ?`).bind(ticket.id, ticket.id),
-      db.prepare(`DELETE FROM ticket_refs WHERE ticket_id = ?`).bind(ticket.id),
-      db.prepare(`DELETE FROM notifications WHERE target_type = 'ticket' AND target_id = ?`).bind(ticket.id),
-      db.prepare(`UPDATE tickets SET parent_id = NULL WHERE parent_id = ?`).bind(ticket.id),
-      db.prepare(`DELETE FROM tickets WHERE id = ?`).bind(ticket.id),
-    ]);
-    await logActivity(c, { verb: 'deleted', type: 'ticket', targetId: ticket.id, title: ticket.title, data: { number: ticket.number } });
+    await deleteTicket(c, await getTicket(c, id(c.params.id)));
     return json({ ok: true });
   });
 

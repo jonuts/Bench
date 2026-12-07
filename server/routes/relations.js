@@ -5,24 +5,7 @@ import { byNumber, agentId, getMemberships, logActivity } from '../db.js';
 import {
   KINDS, LINK_KINDS, PRIORITIES, all, bad, first, forbidden, has, id, json, normalizeTags, notFound, now, oneOf, readJson, run, str,
 } from '../util.js';
-import { applyUpdate, cleanFields, getTicket, nextNumber, recordChanges, topPosition } from './tickets.js';
-
-async function deleteTicket(c, t) {
-  const db = c.env.DB;
-  const files = await all(db, `SELECT id FROM files WHERE parent_type = 'ticket' AND parent_id = ?`, t.id);
-  if (files.length && c.env.FILES) await c.env.FILES.delete(files.flatMap((f) => [`f/${f.id}/orig`, `f/${f.id}/thumb`, `f/${f.id}/render`]));
-  await db.batch([
-    db.prepare(`DELETE FROM files WHERE parent_type = 'ticket' AND parent_id = ?`).bind(t.id),
-    db.prepare(`DELETE FROM comments WHERE parent_type = 'ticket' AND parent_id = ?`).bind(t.id),
-    db.prepare(`DELETE FROM ticket_reads WHERE ticket_id = ?`).bind(t.id),
-    db.prepare(`DELETE FROM ticket_links WHERE from_id = ? OR to_id = ?`).bind(t.id, t.id),
-    db.prepare(`DELETE FROM ticket_refs WHERE ticket_id = ?`).bind(t.id),
-    db.prepare(`DELETE FROM notifications WHERE target_type = 'ticket' AND target_id = ?`).bind(t.id),
-    db.prepare(`UPDATE tickets SET parent_id = NULL WHERE parent_id = ?`).bind(t.id),
-    db.prepare(`DELETE FROM tickets WHERE id = ?`).bind(t.id),
-  ]);
-  await logActivity(c, { verb: 'deleted', type: 'ticket', targetId: t.id, title: t.title, data: { number: t.number } });
-}
+import { applyUpdate, cleanFields, deleteTicket, getTicket, nextNumber, recordChanges, topPosition } from './tickets.js';
 
 // Moves one ticket (with its comments and files) to another workspace you're in.
 async function moveTicket(c, t, target) {

@@ -117,6 +117,37 @@ ok(list.length === 3 && list.every((t) => t.tags === 'brands' && t.assignee_id =
 await A.post('/tickets/bulk', { numbers: [nums[2]], delete: true });
 ok((await A.get('/tickets?q=tag:brands')).tickets.length === 2, 'bulk delete');
 
+// Single and bulk delete take the ticket's comments, files, links and reads with it; subtasks stay, unparented.
+// Set DB_FILE (the local D1 .sqlite under .wrangler/state/v3/d1/...) to also check the rows directly.
+const keeper = (await A.post('/tickets', { title: 'Keeper' })).ticket;
+for (const how of ['single', 'bulk']) {
+  const doomed = (await A.post('/tickets', { title: 'Doomed ' + how })).ticket;
+  const kid = (await A.post('/tickets', { title: 'Kid ' + how, parent_number: doomed.number })).ticket;
+  await A.post('/comments', { parent_type: 'ticket', parent_id: doomed.id, body: 'DOOMED-COMMENT ' + how });
+  const fd = new FormData();
+  fd.set('file', new Blob(['doomed ' + how], { type: 'text/plain' }), 'doomed.txt');
+  fd.set('parent_type', 'ticket'); fd.set('parent_id', String(doomed.id));
+  const file = (await A.post('/files', fd)).file;
+  await A.post(`/tickets/${doomed.number}/links`, { kind: 'relates', number: keeper.number });
+  await A.get('/tickets/' + doomed.number); // leaves a read
+  if (how === 'single') await A.del('/tickets/' + doomed.number);
+  else await A.post('/tickets/bulk', { numbers: [doomed.number], delete: true });
+  ok((await A.call('GET', '/tickets/' + doomed.number, undefined, { allowFail: true })).error, how + ' delete: ticket gone');
+  ok((await A.call('GET', `/files/${file.number}/raw`, undefined, { allowFail: true })).error, how + ' delete: its file is gone');
+  ok((await A.get('/tickets/' + keeper.number)).links.length === 0, how + ' delete: its links are gone');
+  ok((await A.get('/tickets/' + kid.number)).ticket.parent_id === null, how + ' delete: subtask kept, without a parent');
+  if (process.env.DB_FILE) {
+    const { DatabaseSync } = await import('node:sqlite');
+    const db = new DatabaseSync(process.env.DB_FILE, { readOnly: true });
+    const n = (sql, ...a) => db.prepare(sql).get(...a).n;
+    ok(n(`SELECT COUNT(*) AS n FROM comments WHERE parent_type = 'ticket' AND parent_id = ?`, doomed.id)
+      + n(`SELECT COUNT(*) AS n FROM files WHERE id = ?`, file.id)
+      + n(`SELECT COUNT(*) AS n FROM ticket_reads WHERE ticket_id = ?`, doomed.id)
+      + n(`SELECT COUNT(*) AS n FROM ticket_links WHERE from_id = ?1 OR to_id = ?1`, doomed.id) === 0, how + ' delete: no comment, file, read or link rows left');
+    db.close();
+  }
+}
+
 // move between workspaces
 const ws2 = (await A.post('/workspaces', { name: 'Personal projects' })).workspace.id;
 const mv = await A.post(`/tickets/${nums[0]}/move`, { workspace_id: ws2 });
