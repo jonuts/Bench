@@ -153,7 +153,10 @@ The Workers Free plan includes 10 minutes of browser time a day (at most one cap
 ## Security notes
 
 - Passwords are hashed with PBKDF2; sessions are random tokens in an HttpOnly cookie,
-  stored hashed. Sign-in is rate-limited.
+  stored hashed. Sign-in is rate-limited: sign-in codes per address and per email (10 per
+  15 minutes each) and 80 code emails a day in all, so bots can't use up the email quota;
+  code guesses 60 per 15 minutes per address and 20 wrong codes a day per email. Once a cap
+  is reached, people sign in with Google or wait until tomorrow.
 - Sign-up only works through invite links (7 days, single use). Each invite adds the
   person to one workspace only.
 - Everything is checked against workspace membership on the server: lists, links to

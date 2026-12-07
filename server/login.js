@@ -4,11 +4,12 @@
 // GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. Until at least one of them is
 // set up, password sign-in keeps working so nobody gets locked out.
 
-import { checkThrottle, bumpThrottle, clearThrottle, clientIp, rateLimit } from './auth.js';
+import { checkThrottle, bumpThrottle, clearThrottle, clientIp, hit, rateLimit } from './auth.js';
 import { HttpError, b64url, bad, first, now, randomToken, run, sha256hex } from './util.js';
 
 const CODE_MINUTES = 10;
 const MAX_TRIES = 5;
+const DAY = 24 * 60 * 60;
 
 export const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
@@ -33,6 +34,14 @@ export async function sendCode(c, email, purpose) {
   await checkThrottle(db, 'code-mail:' + email);
   await bumpThrottle(db, 'code-ip:' + ip);
   await bumpThrottle(db, 'code-mail:' + email);
+  // One cap for everyone keeps bots from using up the email quota (Resend free: ~100 a day).
+  // Counted before the account check so the reply never shows which emails have accounts.
+  const all = await hit(db, 'code-all', 80, DAY);
+  if (all.over) {
+    throw new HttpError(429, authMethods(c.env, c.url).google
+      ? 'Bench has sent all the sign-in emails it can today. Sign in with Google, or try again tomorrow.'
+      : 'Bench has sent all the sign-in emails it can today. Try again tomorrow.', {}, { 'retry-after': String(all.retryAfter) });
+  }
   // Only accounts that exist get a login code, but we don't say which do.
   if (purpose === 'login') {
     const u = await first(db, `SELECT id FROM users WHERE email = ? AND disabled = 0 AND kind = 'person'`, email);
@@ -56,10 +65,19 @@ export async function checkCode(c, email, code, purpose) {
   const row = await first(db, `SELECT * FROM login_codes WHERE email = ? AND purpose = ?`, email, purpose);
   if (!row || row.expires_at < now()) throw bad('That code has expired. Ask for a new one.');
   if (row.attempts >= MAX_TRIES) throw bad('Too many wrong tries. Ask for a new code.');
+  // Wrong codes per email a day, across every code. Counted before the compare so parallel
+  // guesses can't slip past; a right code gives its count back below.
+  const tries = await hit(db, 'verify-mail:' + email, 20, DAY);
+  if (tries.over) {
+    throw new HttpError(429, authMethods(c.env, c.url).google
+      ? 'Too many wrong codes for this email today. Sign in with Google, or try again tomorrow.'
+      : 'Too many wrong codes for this email today. Try again tomorrow.', {}, { 'retry-after': String(tries.retryAfter) });
+  }
   if ((await sha256hex(email + ':' + code)) !== row.code_hash) {
     await run(db, `UPDATE login_codes SET attempts = attempts + 1 WHERE email = ? AND purpose = ?`, email, purpose);
     throw bad('That code isn’t right. Check the latest email.');
   }
+  await run(db, `UPDATE throttle SET count = count - 1 WHERE key = ?`, 'verify-mail:' + email);
   // Claim the code in one statement: if two requests arrive together with the
   // right code, only one of them gets the row back and the other is refused.
   const claimed = await first(db, `DELETE FROM login_codes WHERE email = ? AND purpose = ? AND code_hash = ? RETURNING email`,
