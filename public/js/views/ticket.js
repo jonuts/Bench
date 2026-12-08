@@ -2,7 +2,7 @@
 
 import { html, useEffect, useRef, useState } from 'preact';
 import { del, get, makeThumbFor, patch, post, filePath } from '../api.js';
-import { KINDS, PRIORITIES, STATUSES, dueInfo, isClosed, kindOf, plural, shortDate } from '../format.js';
+import { BOARD_STATUSES, KINDS, PRIORITIES, STATUSES, dueInfo, isClosed, kindOf, plural, shortDate, statusLabel } from '../format.js';
 import {
   getState, go, me, pref, refreshTemplates, refreshViews, setPref, setState, settings, switchWorkspace, ticketsUrl, useStore, workspace,
 } from '../store.js';
@@ -12,7 +12,7 @@ import {
   useMarkup, usePasteImages,
 } from '../ui.js';
 import { NotFound } from './landing.js';
-import { quickFields } from './tickets.js';
+import { groupLabel, quickFields } from './tickets.js';
 
 function autosize(el) {
   if (!el) return;
@@ -89,6 +89,19 @@ function Description({ value, onSave }) {
       <button class="btn ghost small" onClick=${() => setEditing(false)}>Cancel</button>
       <span class="muted small">Markdown works. “- [ ] step” makes a checklist; #12 links a ticket; @name mentions someone.</span></div>
   </section>`;
+}
+
+// Status as five steps: passed ones solid, the current one lume, later ones outlined.
+// Won't do sits outside the steps (set from More); clicking any step reopens it.
+function StatusSteps({ status, onSet }) {
+  const at = BOARD_STATUSES.indexOf(status);
+  return html`<div class="steps-row">
+    <div class="steps" role="group" aria-label="Status">
+      ${BOARD_STATUSES.map((s, i) => html`<button type="button" key=${s} class=${'step' + (i < at ? ' passed' : i === at ? ' now' : '')}
+        aria-current=${i === at ? 'step' : undefined} onClick=${() => { if (s !== status) onSet(s); }}><${Dial} status=${s} /> ${groupLabel(s)}</button>`)}
+    </div>
+    ${status === 'wontdo' && html`<span class="tag">${statusLabel('wontdo')}</span>`}
+  </div>`;
 }
 
 function Prop({ label, children }) {
@@ -206,18 +219,18 @@ function Links({ t, links, onChanged }) {
   return html`<section class="block">
     <header class="block-head"><h2>Links</h2><span class="grow"></span>
       ${!adding && html`<button class="btn ghost small" onClick=${() => setAdding(true)}><${Icon} name="plus" size=${14} /> Link</button>`}</header>
-    ${Object.entries(groups).map(([label, items]) => html`<div class="link-group" key=${label}>
+    ${links.length ? html`<div class="link-groups">${Object.entries(groups).map(([label, items]) => html`<div class="link-group" key=${label}>
       <span class="link-kind">${label}</span>
       <ul>${items.map((l) => html`<li key=${l.id} class=${isClosed(l.status) ? 'closed' : ''}>
         <${Dial} status=${l.status} size=${14} /><a href=${'#/t/' + l.number}><span class="trow-num">${l.number}</span> <span dir="auto">${l.title}</span></a>
         ${label === 'Blocked by' && !isClosed(l.status) ? html`<span class="chip blocked">open</span>` : null}
         <button class="icon-btn" title="Remove link" onClick=${() => remove(l)}><${Icon} name="unlink" size=${14} /></button></li>`)}</ul>
-    </div>`)}
+    </div>`)}</div>` : null}
     ${adding && html`<form class="link-form" onSubmit=${(e) => { e.preventDefault(); add(num); }}>
       <select value=${kind} onChange=${(e) => setKind(e.target.value)} aria-label="Link type">
         ${LINK_CHOICES.map(([id, label]) => html`<option value=${id}>${label}</option>`)}</select>
       <span class="link-search">
-        <input autoFocus placeholder="#12 or search titles" value=${num} onInput=${(e) => setNum(e.target.value)}
+        <input dir="auto" autoFocus placeholder="#12 or search titles" value=${num} onInput=${(e) => setNum(e.target.value)}
           onKeyDown=${(e) => { if (e.key === 'Escape') setAdding(false); }} />
         ${matches.length ? html`<ul class="mention-menu">${matches.map((m) => html`<li key=${m.number} onMouseDown=${(e) => { e.preventDefault(); add(m.number); }}>
           <${Dial} status=${m.status} size=${13} /><span class="trow-num">${m.number}</span><span dir="auto">${m.title}</span></li>`)}</ul>` : null}
@@ -259,7 +272,7 @@ function ParentField({ t, parent, onSave }) {
     onKeyDown=${(e) => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { setEditing(false); } }} />`;
 }
 
-function MoreMenu({ t, onRemove }) {
+function MoreMenu({ t, onRemove, onWontDo }) {
   const st = useStore();
   const [open, setOpen] = useState(false);
   const others = (st.session.workspaces || []).filter((w) => w.id !== workspace()?.id);
@@ -301,6 +314,7 @@ function MoreMenu({ t, onRemove }) {
       <button role="menuitem" onClick=${copyLink}><${Icon} name="link" size=${15} /> Copy link</button>
       <button role="menuitem" onClick=${() => { setOpen(false); go(`/new?parent=${t.number}`); }}><${Icon} name="corner-down-right" size=${15} /> New subtask (full form)</button>
       <button role="menuitem" onClick=${saveTemplate}><${Icon} name="layout-template" size=${15} /> Save as template</button>
+      ${t.status !== 'wontdo' && html`<button role="menuitem" onClick=${() => { setOpen(false); onWontDo(); }}><${Icon} name="ban" size=${15} /> Mark as won’t do</button>`}
       ${others.map((w) => html`<button role="menuitem" key=${w.id} onClick=${() => move(w)}><${Icon} name="arrow-right-left" size=${15} /> Move to <span dir="auto">${w.name}</span></button>`)}
       <div class="menu-sep"></div>
       <button role="menuitem" class="danger" onClick=${() => { setOpen(false); onRemove(); }}><${Icon} name="trash-2" size=${15} /> Delete ticket</button>
@@ -316,7 +330,7 @@ const idFor = (list, number) => String(list.find((x) => String(x.number) === Str
 function SpecSource({ spec, text, changed, fresh }) {
   const title = spec?.title || 'the spec';
   return html`<aside class="spec-source">
-    <p class="small"><${Icon} name="file-text" size=${13} /> From ${spec ? html`<a href=${'#/specs/' + spec.number}>${title}</a>` : title}
+    <p class="small"><${Icon} name="file-text" size=${13} /> From ${spec ? html`<a href=${'#/specs/' + spec.number} dir="auto">${title}</a>` : title}
       ${changed ? html` <span class="chip small" title="The spec has been edited since this ticket was made">spec text changed</span>` : null}</p>
     <blockquote dir="auto">${text}</blockquote>
     ${fresh && spec && spec.status !== 'agreed' && spec.status !== 'shipped'
@@ -425,6 +439,7 @@ export function TicketPage({ id }) {
       </div>
       ${parent && html`<a class="parent-link" href=${'#/t/' + parent.number}><${Icon} name="corner-down-right" size=${13} /> Subtask of #${parent.number} <span dir="auto">${parent.title}</span></a>`}
       <${TitleField} value=${t.title} onSave=${(title) => update({ title })} />
+      <${StatusSteps} status=${t.status} onSet=${(status) => update({ status })} />
     </header>
     <div class="ticket-grid">
       <div class="ticket-main">
@@ -465,12 +480,6 @@ export function TicketPage({ id }) {
       </div>
 
       <aside class="props" aria-label="Ticket details">
-        <${Prop} label="Status">
-          <span class="select-with-icon"><${Dial} status=${t.status} />
-            <select class="prop-select" value=${t.status} onChange=${(e) => update({ status: e.target.value })}>
-              ${STATUSES.map((s) => html`<option value=${s.id}>${s.label}</option>`)}
-            </select></span>
-        <//>
         <${Prop} label="Kind">
           <select class="prop-select" value=${t.kind} onChange=${(e) => update({ kind: e.target.value })}>
             ${KINDS.map((k) => html`<option value=${k.id}>${k.label}</option>`)}
@@ -512,7 +521,7 @@ export function TicketPage({ id }) {
         <div class="props-foot">
           <p class="muted small">${t.source === 'widget' ? html`Sent by ${t.reporter || 'a visitor'} with the feedback button` : html`Opened by ${nameOf(t.created_by)}`} <${Time} iso=${t.created_at} /></p>
           ${t.updated_by && t.updated_at !== t.created_at && html`<p class="muted small">Last change by ${nameOf(t.updated_by)} <${Time} iso=${t.updated_at} /></p>`}
-          <${MoreMenu} t=${t} onRemove=${remove} />
+          <${MoreMenu} t=${t} onRemove=${remove} onWontDo=${() => update({ status: 'wontdo' })} />
         </div>
       </aside>
     </div>

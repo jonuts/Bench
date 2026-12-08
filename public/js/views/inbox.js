@@ -3,7 +3,7 @@
 
 import { html, useEffect, useState } from 'preact';
 import { get, post } from '../api.js';
-import { dayLabel } from '../format.js';
+import { dayLabel, forYou } from '../format.js';
 import { go, setState, switchWorkspace, useStore, workspace } from '../store.js';
 import { Avatar, Empty, ErrorNote, Icon, Loading, Time, toast } from '../ui.js';
 
@@ -78,7 +78,10 @@ export function InboxPage() {
 
   return html`<div class="page inbox-page">
     <header class="page-head">
-      <h1>Inbox</h1>
+      <div class="lede">
+        <h1>${forYou(st.pulse.inbox)}</h1>
+        <p class="lede-sub">When someone @mentions you, assigns you something, or comments on or closes a ticket you opened or own. From every workspace. <a href="#/settings?s=notifications">Phone and email alerts</a></p>
+      </div>
       <span class="grow"></span>
       <div class="seg" role="group" aria-label="Show">
         <button class=${filter === 'all' ? 'on' : ''} onClick=${() => setFilter('all')}>All</button>
@@ -86,7 +89,6 @@ export function InboxPage() {
       </div>
       ${st.pulse.inbox ? html`<button class="btn small" onClick=${readAll}><${Icon} name="check-check" size=${14} /> Mark all read</button>` : null}
     </header>
-    <p class="page-lead">When someone @mentions you, assigns you something, or comments on or closes a ticket you opened or own. From every workspace. <a href="#/settings?s=notifications">Phone and email alerts</a></p>
     ${!items ? html`<${Loading} />` : !items.length ? html`<${Empty} title=${filter === 'unread' ? 'All caught up' : 'Nothing yet'} icon="inbox">
         <p>Mention someone with @name in a comment and it lands in their inbox.</p><//>` : null}
     ${groups.map((g) => html`<section key=${g.label}>
@@ -95,17 +97,18 @@ export function InboxPage() {
         ${g.items.map((n) => {
           const k = KIND[n.kind] || KIND.comment;
           const actor = n.actor_id ? (n.actor_name || 'Someone').split(/\s+/)[0] : n.kind === 'test' ? 'Bench' : n.kind === 'feedback' ? 'A visitor' : 'GitHub';
-          return html`<li key=${n.id} class=${'feed-item inbox-item' + (n.read_at ? '' : ' fresh')} onClick=${() => open(n)}>
+          return html`<li key=${n.id} class=${'feed-item inbox-item' + (n.read_at ? '' : ' unread')} onClick=${() => open(n)}>
+            <span class="unread-dot" role=${n.read_at ? null : 'img'} aria-label=${n.read_at ? null : 'Unread'} aria-hidden=${n.read_at ? 'true' : null}></span>
             ${n.actor_id ? html`<${Avatar} id=${n.actor_id} size=${26} />` : html`<span class="avatar none" style=${{ '--s': '26px' }}></span>`}
             <div class="feed-body">
               <p><span class="inbox-kind"><${Icon} name=${k.icon} size=${13} /></span>
                 <strong>${actor}</strong> ${k.text}
                 ${n.target_type === 'ticket' ? html` <a href=${'#' + hrefFor(n)} onClick=${(e) => { e.preventDefault(); }}><span class="ref">#${n.number}</span> <span dir="auto">${n.title}</span></a>`
                   : n.target_type === 'test' ? html` <span>${n.title}</span>` : html` <a href=${'#' + hrefFor(n)} onClick=${(e) => e.preventDefault()} dir="auto">${n.title}</a>`}
-                <${Time} iso=${n.created_at} />
                 ${many ? html`<span class="ws-chip" dir="auto">${n.workspace_name}</span>` : null}</p>
               ${n.excerpt ? html`<p class="feed-detail"><span class="excerpt" dir="auto">${n.excerpt}</span></p>` : null}
             </div>
+            <${Time} iso=${n.created_at} />
             <button class="icon-btn" title=${n.read_at ? 'Mark unread' : 'Mark read'} onClick=${(e) => toggleRead(n, e)}>
               <${Icon} name=${n.read_at ? 'circle-dot' : 'check'} size=${15} /></button>
           </li>`;

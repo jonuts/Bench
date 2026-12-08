@@ -9,6 +9,7 @@
     "dev": "wrangler pages dev",
     "deploy": "wrangler pages deploy --branch main --commit-dirty=true",
     "reset-link": "node scripts/reset-link.mjs",
+    "test:format": "node scripts/format-test.mjs",
     "test:smoke": "node scripts/smoke-test.mjs",
     "test:mcp": "node scripts/mcp-test.mjs",
     "test:auth": "node scripts/auth-test.mjs",

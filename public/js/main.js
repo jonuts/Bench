@@ -1,4 +1,4 @@
-// Bench: app shell, sidebar, routing and global shortcuts.
+// Bench: app shell, top bar (bottom bar on phones), routing and global shortcuts.
 
 import { html, render, useEffect, useState } from 'preact';
 import { post, setUnauthorizedHandler } from './api.js';
@@ -6,7 +6,7 @@ import './errors.js';
 import {
   getState, go, loadSession, pollPulse, refreshLists, setState, switchWorkspace, ticketsUrl, useRoute, useStore,
 } from './store.js';
-import { Avatar, ErrorNote, Icon, Loading, Logo, Modal, Toasts } from './ui.js';
+import { ErrorNote, Icon, Loading, Modal, Toasts } from './ui.js';
 import { ActivityPage } from './views/activity.js';
 import { InvitePage, LoginPage, SetupPage, SignupPage } from './views/auth.js';
 import { DemoPage, DemosPage } from './views/demos.js';
@@ -23,12 +23,14 @@ import { SpecPage, SpecsPage } from './views/specs.js';
 import { NewTicketPage, TicketPage } from './views/ticket.js';
 import { TicketsPage } from './views/tickets.js';
 
-function NavLink({ href, icon, label, active, count, badge }) {
+function NavLink({ href, label, active, badge }) {
   return html`<a class=${'nav-item' + (active ? ' on' : '')} href=${href} aria-current=${active ? 'page' : undefined}>
-    ${icon && html`<${Icon} name=${icon} size=${16} />`}<span class="nav-label">${label}</span>
-    ${badge ? html`<span class="badge" title="New since you last looked">${badge}</span>` : count !== undefined ? html`<span class="count">${count}</span>` : null}
+    ${label}${badge ? html`<span class="badge" title="New since you last looked">${badge}</span>` : null}
   </a>`;
 }
+
+// Sections that sit in the top bar on wide screens and under "More" on phones.
+const MORE = [['specs', 'Specs'], ['demos', 'Demos'], ['screens', 'Screens'], ['milestones', 'Milestones'], ['activity', 'Activity'], ['settings', 'Settings']];
 
 function NewWorkspace({ onClose }) {
   const [name, setName] = useState('');
@@ -74,8 +76,7 @@ function WorkspaceSwitcher() {
   }, [open]);
   return html`<div class="ws-switch">
     <button class="brand" onClick=${() => setOpen(!open)} aria-expanded=${open} aria-haspopup="menu" title="Switch workspace">
-      <${Logo} />
-      <span class="brand-text"><strong>Bench</strong><span>${current?.name}</span></span>
+      <span class="brand-text"><strong>Bench</strong><span dir="auto">${current?.name}</span></span>
       ${elsewhere ? html`<span class="unread-dot" title="New activity in another workspace"></span>` : null}
       <${Icon} name="chevron-down" size=${15} class="ws-chevron" />
     </button>
@@ -90,42 +91,6 @@ function WorkspaceSwitcher() {
       <button role="menuitem" onClick=${() => { setOpen(false); setState({ newWorkspace: true }); }}><span class="ws-check"><${Icon} name="plus" size=${14} /></span>New workspace</button>
     </div>`}
   </div>`;
-}
-
-function Sidebar({ route, onNavigate }) {
-  const st = useStore();
-  const user = st.session.user;
-  const q = route.path === '/tickets' ? route.query.get('q') ?? 'status:open' : null;
-  const section = route.parts[0];
-  return html`<aside class="side" onClick=${(e) => { if (e.target.closest('a, .ws-menu button')) onNavigate(); }}>
-    <${WorkspaceSwitcher} />
-    <div class="side-top-actions">
-      <a class="btn primary new-btn" href="#/new" title="New ticket (C)"><${Icon} name="plus" /> New ticket</a>
-      <button class="btn side-search" title="Command menu (Ctrl/⌘ K)" aria-label="Search and commands" onClick=${() => setState({ palette: true })}><${Icon} name="search" /></button>
-    </div>
-    <nav class="nav" aria-label="Main">
-      <${NavLink} href="#/me" icon="briefcase" label="My work" active=${section === 'me'} />
-      <${NavLink} href="#/inbox" icon="inbox" label="Inbox" active=${section === 'inbox'} badge=${st.pulse.inbox} />
-      <div class="nav-group">
-        <a class=${'nav-head' + (section === 'tickets' || section === 't' || section === 'new' ? ' on' : '')} href=${'#' + ticketsUrl('status:open')}>
-          <${Icon} name="list-todo" size=${16} /> Tickets</a>
-        ${st.views.map((v) => html`<${NavLink} key=${v.id} href=${'#' + ticketsUrl(v.query)} label=${v.name}
-          count=${v.count} active=${q !== null && q.trim() === v.query.trim()} />`)}
-      </div>
-      <${NavLink} href="#/specs" icon="file-text" label="Specs" active=${section === 'specs'} />
-      <${NavLink} href="#/demos" icon="app-window" label="Demos" active=${section === 'demos'} />
-      <${NavLink} href="#/screens" icon="image" label="Screens" active=${section === 'screens'} />
-      <${NavLink} href="#/milestones" icon="flag" label="Milestones" active=${section === 'milestones'} />
-      <${NavLink} href="#/activity" icon="activity" label="Activity" active=${section === 'activity'} badge=${st.pulse.unread} />
-    </nav>
-    <div class="side-foot">
-      ${st.session.feedback_enabled && html`<button class="nav-item" onClick=${() => setState({ feedback: true })}>
-        <${Icon} name="circle-help" size=${16} /><span class="nav-label">Send feedback</span></button>`}
-      <a class=${'nav-item' + (section === 'settings' ? ' on' : '')} href="#/settings">
-        <${Avatar} id=${user.id} size=${22} /><span class="nav-label">${user.name}</span><${Icon} name="settings" size=${15} />
-      </a>
-    </div>
-  </aside>`;
 }
 
 function Page({ route }) {
@@ -160,19 +125,37 @@ function Shell({ route }) {
   const known = wantWs && (st.session.workspaces || []).some((w) => w.id === wantWs);
   const switching = known && wantWs !== st.session.workspace?.id;
   useEffect(() => { if (switching) switchWorkspace(wantWs, { stay: true }); }, [switching, wantWs]);
+  useEffect(() => {
+    if (!menu) return undefined;
+    const close = (e) => { if (!e.target.closest('.bottombar-more')) setMenu(false); };
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, [menu]);
   const wide = route.parts[0] === 'demos' && route.parts[1];
-  return html`<div class=${'app' + (menu ? ' menu-open' : '') + (wide ? ' wide' : '')}>
+  const section = route.parts[0];
+  const more = () => MORE.map(([s, label]) => html`<${NavLink} key=${s} href=${'#/' + s} label=${label} active=${section === s} badge=${s === 'activity' ? st.pulse.unread : 0} />`);
+  const main = () => [
+    html`<${NavLink} key="me" href="#/me" label="My work" active=${section === 'me'} />`,
+    html`<${NavLink} key="inbox" href="#/inbox" label="Inbox" active=${section === 'inbox'} badge=${st.pulse.inbox} />`,
+    html`<${NavLink} key="tickets" href=${'#' + ticketsUrl('status:open')} label="Tickets" active=${section === 'tickets' || section === 't' || section === 'new'} />`,
+  ];
+  const feedback = st.session.feedback_enabled && html`<button class="icon-btn topbar-feedback" title="Send feedback" aria-label="Send feedback" onClick=${() => setState({ feedback: true })}><${Icon} name="circle-help" size=${19} /></button>`;
+  return html`<div class=${'app' + (wide ? ' wide' : '')}>
     <header class="topbar">
-      <button class="icon-btn" onClick=${() => setMenu(!menu)} aria-label="Menu" aria-expanded=${menu}><${Icon} name="menu" size=${20} /></button>
-      <a class="brand small" href="#/tickets"><${Logo} size=${22} /><strong>Bench</strong><span class="topbar-ws" dir="auto">${st.session.workspace?.name}</span></a>
-      <span class="grow"></span>
-      <button class="icon-btn" onClick=${() => setState({ palette: true })} aria-label="Search"><${Icon} name="search" size=${19} /></button>
-      <a class="badge-link" href="#/inbox" aria-label=${st.pulse.inbox ? `Inbox, ${st.pulse.inbox} unread` : 'Inbox'}><${Icon} name="inbox" size=${19} />${st.pulse.inbox ? html`<span class="badge">${st.pulse.inbox}</span>` : null}</a>
-      <a class="icon-btn" href="#/new" aria-label="New ticket"><${Icon} name="plus" size=${20} /></a>
+      <${WorkspaceSwitcher} />
+      <nav class="topnav" aria-label="Main">${main()}${more()}</nav>
+      <button class="icon-btn" title="Command menu (Ctrl/⌘ K)" aria-label="Search and commands" onClick=${() => setState({ palette: true })}><${Icon} name="search" size=${19} /></button>
+      ${feedback}
+      <a class="btn primary new-btn" href="#/new" title="New ticket (C)" aria-label="New ticket"><${Icon} name="plus" /><span>New ticket</span></a>
     </header>
-    <${Sidebar} route=${route} onNavigate=${() => setMenu(false)} />
-    <div class="scrim" onClick=${() => setMenu(false)}></div>
     <main class="main" id="main">${switching ? html`<div class="page"><${Loading} label="Switching workspace…" /></div>` : html`<${Boundary} key=${route.path} signedIn><${Page} route=${route} /><//>`}</main>
+    <nav class="bottombar" aria-label="Main (phone)">${main()}
+      <div class="bottombar-more">
+        <button class=${'nav-item' + (MORE.some(([s]) => s === section) ? ' on' : '')} aria-expanded=${menu} onClick=${() => setMenu(!menu)}>More</button>
+        ${menu && html`<div class="menu up" onClick=${() => setMenu(false)}>${more()}
+          ${st.session.feedback_enabled && html`<button onClick=${() => setState({ feedback: true })}><${Icon} name="circle-help" size=${16} /> Send feedback</button>`}</div>`}
+      </div>
+    </nav>
     ${st.newWorkspace && html`<${NewWorkspace} onClose=${() => setState({ newWorkspace: false })} />`}
     ${st.feedback && html`<${FeedbackModal} user=${st.session.user} onClose=${() => setState({ feedback: false })} />`}
     ${st.palette && html`<${CommandMenu} onClose=${() => setState({ palette: false })} />`}

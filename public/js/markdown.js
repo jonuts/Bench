@@ -3,6 +3,7 @@
 
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
+import { startsRtl } from './format.js';
 import { getState } from './store.js';
 
 // "@dana" → highlighted if it names someone in this workspace.
@@ -71,6 +72,9 @@ const BLOCKS = new Set(['P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUO
 
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (BLOCKS.has(node.nodeName)) node.setAttribute('dir', 'auto');
+  // dir="auto" on a list skips its items (they carry their own dir), so decide from the first letter:
+  // a Hebrew or Arabic list gets its indent and bullets on the right.
+  if ((node.nodeName === 'UL' || node.nodeName === 'OL') && startsRtl(node.textContent)) node.setAttribute('dir', 'rtl');
   if (node.nodeName === 'A') {
     const href = node.getAttribute('href') || '';
     if (/^https?:/i.test(href)) {

@@ -1,9 +1,9 @@
 // Specs: what you're building, written down and signed off by both partners.
 // Each save is a revision; signing off applies to one revision.
 
-import { html, useCallback, useEffect, useRef, useState } from 'preact';
+import { html, render, useCallback, useEffect, useRef, useState } from 'preact';
 import { api, del, get, patch, post } from '../api.js';
-import { SPEC_STATUSES, ago, isClosed, plural, specHasLine, specKey, specStatusLabel } from '../format.js';
+import { SPEC_STATUSES, ago, isClosed, plural, specHasLine, specKey, specStatusLabel, statusLabel } from '../format.js';
 import {
   people, go, me, pref, refreshSpecs, setPref, settings, switchWorkspace, useStore, workspace,
 } from '../store.js';
@@ -36,15 +36,17 @@ function Progress({ done, total }) {
     <span class="small">${done}/${total}</span></span>`;
 }
 
+// A member's avatar: with a check when they signed the latest revision, dashed when they signed an older one, faded when not at all.
+function SigDot({ m, s, version, size }) {
+  const cur = s && s.version === version;
+  return html`<span class=${'sig-dot' + (cur ? ' ok' : s ? ' stale' : '')}
+    title=${`${m.name}: ${cur ? 'signed off' : s ? `signed revision ${s.version}, not the latest` : 'not signed off'}`}>
+    <${Avatar} id=${m.id} size=${size} />${cur && html`<span class="sig-check"><${Icon} name="check" size=${10} /></span>`}</span>`;
+}
+
 function SignoffDots({ spec }) {
   return html`<span class="sig-dots">
-    ${people().map((m) => {
-      const s = spec.signoffs.find((x) => x.user_id === m.id);
-      const cur = s && s.version === spec.version;
-      return html`<span class=${'sig-dot' + (cur ? ' ok' : s ? ' stale' : '')}
-        title=${`${m.name}: ${cur ? 'signed off' : s ? `signed revision ${s.version}, not the latest` : 'not signed off'}`}>
-        <${Avatar} id=${m.id} size=${20} />${cur && html`<span class="sig-check"><${Icon} name="check" size=${10} /></span>`}</span>`;
-    })}
+    ${people().map((m) => html`<${SigDot} key=${m.id} m=${m} s=${spec.signoffs.find((x) => x.user_id === m.id)} version=${spec.version} size=${20} />`)}
   </span>`;
 }
 
@@ -96,39 +98,31 @@ export function SpecsPage() {
   </div>`;
 }
 
-function TitleBlock({ spec, signoffs, onChange }) {
+function SignOff({ spec, signoffs, onChange }) {
   const mine = signoffs.find((s) => s.user_id === me().id);
   const mineCurrent = mine && mine.version === spec.version;
   const act = async (fn) => {
     try { await fn(); onChange(); } catch (e) { toast(e.message, 'error'); onChange(); }
   };
-  return html`<div class="title-block" role="group" aria-label="Spec details">
-    <div class="tb-cell tb-no"><span class="tb-label">Spec</span><span class="tb-value">S-${spec.number}</span></div>
-    <div class="tb-cell"><span class="tb-label">Status</span>
-      <select class="tb-select" value=${spec.status} onChange=${(e) => act(() => patch(`/specs/${spec.number}`, { status: e.target.value }))}>
-        ${SPEC_STATUSES.map((s) => html`<option value=${s.id}>${s.label}</option>`)}
-      </select></div>
-    <div class="tb-cell"><span class="tb-label">Revision</span><span class="tb-value">${spec.version}</span>
-      <span class="tb-sub">${nameOf(spec.updated_by)}, ${ago(spec.updated_at)}</span></div>
-    <div class="tb-cell tb-sign"><span class="tb-label">Signed off</span>
-      <div class="sigs">
-        ${people().map((m) => {
-          const s = signoffs.find((x) => x.user_id === m.id);
-          const cur = s && s.version === spec.version;
-          return html`<span class=${'sig' + (cur ? ' ok' : s ? ' stale' : '')} key=${m.id}>
-            <${Avatar} id=${m.id} size=${22} />
-            <span><strong>${m.id === me().id ? 'You' : m.name.split(' ')[0]}</strong>
-              <span class="sig-state">${cur ? html`<${Icon} name="check" size=${12} /> rev ${spec.version}` : s ? `rev ${s.version}, needs a re-read` : 'not yet'}</span></span>
-          </span>`;
-        })}
-      </div>
-      ${mineCurrent
-        ? html`<button class="btn ghost small" onClick=${() => act(() => del(`/specs/${spec.number}/signoff`))}>Withdraw my sign-off</button>`
-        : html`<button class="btn small sign-btn" onClick=${() => act(() => post(`/specs/${spec.number}/signoff`, { version: spec.version }))}>
-            <${Icon} name="signature" size=${14} /> Sign off on rev ${spec.version}</button>`}
-    </div>
-    ${spec.status === 'agreed' && html`<div class="agreed-stamp" aria-label="Agreed"><span>Agreed</span><small>rev ${spec.version}</small></div>`}
-  </div>`;
+  return html`<section class="side-box" aria-label="Sign-off">
+    <h2>Sign-off</h2>
+    <ul class="sigs">
+      ${people().map((m) => {
+        const s = signoffs.find((x) => x.user_id === m.id);
+        const cur = s && s.version === spec.version;
+        return html`<li class=${'sig' + (cur ? ' ok' : s ? ' stale' : '')} key=${m.id}>
+          <${SigDot} m=${m} s=${s} version=${spec.version} size=${24} />
+          <span class="grow" dir="auto">${m.id === me().id ? 'You' : m.name}</span>
+          <span class="sig-state">${cur ? `Signed rev ${spec.version}` : s ? `Signed rev ${s.version} (older)` : 'Not signed yet'}</span>
+        </li>`;
+      })}
+    </ul>
+    <p class="muted small">The spec is agreed when everyone has signed the same revision.</p>
+    ${mineCurrent
+      ? html`<button class="btn wide" onClick=${() => act(() => del(`/specs/${spec.number}/signoff`))}>Withdraw my sign-off</button>`
+      : html`<button class="btn wide sign-btn" onClick=${() => act(() => post(`/specs/${spec.number}/signoff`, { version: spec.version }))}>
+          <${Icon} name="signature" size=${14} /> Sign off on rev ${spec.version}</button>`}
+  </section>`;
 }
 
 function SpecEditor({ spec, onDone, onCancel }) {
@@ -265,7 +259,7 @@ const ownText = (el) => {
   return copy.textContent.replace(/\s+/g, ' ').trim();
 };
 
-// Adds a "+ ticket" button to each line, and #N badges for tickets made from it.
+// Adds a "Make a ticket" link to each line, and at its end the dial, #N and status of tickets made from it.
 function useSpecLines(spec, tickets) {
   return useCallback((root) => {
     if (!spec || !tickets) return;
@@ -287,19 +281,18 @@ function useSpecLines(spec, tickets) {
       tools.className = 'spec-line-tools';
       tools.contentEditable = 'false';
       for (const t of byKey.get(key) || []) {
-        const a = document.createElement('a');
-        a.className = 'spec-badge' + (isClosed(t.status) ? ' closed' : '');
-        a.href = '#/t/' + t.number;
-        a.textContent = '#' + t.number;
-        a.title = `${t.title} (${t.status})`;
-        tools.append(a);
+        const tk = document.createElement('span');
+        tk.className = 'spec-tk';
+        render(html`<${Dial} status=${t.status} size=${14} /><a class=${'spec-badge' + (isClosed(t.status) ? ' closed' : '')} href=${'#/t/' + t.number}
+          title=${t.title}>${'#' + t.number}</a><span>${statusLabel(t.status)}</span>`, tk);
+        tools.append(tk);
       }
       const add = document.createElement('a');
       add.className = 'spec-line-add';
       add.href = `#/new?spec=${spec.number}&kind=task&ref=${encodeURIComponent(text)}`;
       add.title = 'Make a ticket from this line';
       add.setAttribute('aria-label', 'Make a ticket from this line');
-      add.textContent = '+ ticket';
+      add.textContent = 'Make a ticket';
       tools.append(add);
       const nested = [...el.children].find((n) => n.tagName === 'UL' || n.tagName === 'OL');
       if (nested) el.insertBefore(tools, nested); else el.append(tools);
@@ -326,6 +319,13 @@ export function SpecPage({ id, route }) {
   if (loading && !data) return html`<div class="page"><${Loading} /></div>`;
   const { spec, signoffs, versions, tickets, demos, comments, files } = data;
   const closed = tickets.filter((t) => isClosed(t.status)).length;
+  const doing = tickets.filter((t) => t.status === 'doing').length;
+  const share = (n) => (n / tickets.length) * 100 + '%';
+  const at = SPEC_STATUSES.findIndex((s) => s.id === spec.status);
+  const setStatus = async (status) => {
+    try { await patch(`/specs/${spec.number}`, { status }); } catch (e) { toast(e.message, 'error'); }
+    reload(); refreshSpecs();
+  };
 
   const openImage = async (fileId) => {
     const f = files.find((x) => x.number === fileId) || (await get(`/files/${fileId}`).then((r) => r.file, () => null));
@@ -352,10 +352,22 @@ export function SpecPage({ id, route }) {
           onDone=${() => { setEditing(false); reload(); refreshSpecs(); toast('Saved'); }} />`
       : html`
         <header class="spec-head">
-          <h1 dir="auto">${spec.title}</h1>
+          <div class="grow">
+            <h1 dir="auto">${spec.title}</h1>
+            <p class="lede-sub">S-${spec.number}, revision ${spec.version} by ${nameOf(spec.updated_by)}, ${ago(spec.updated_at)}</p>
+          </div>
           <button class="btn" onClick=${() => setEditing(true)}><${Icon} name="pencil" size=${14} /> Edit</button>
         </header>
-        <${TitleBlock} spec=${spec} signoffs=${signoffs} onChange=${() => { reload(); refreshSpecs(); }} />
+        <div class="steps-row">
+          <div class="steps" role="group" aria-label="Status">
+            ${SPEC_STATUSES.map((s, i) => html`<button type="button" key=${s.id} class=${'step' + (i < at ? ' passed' : i === at ? ' now' : '')}
+              aria-current=${i === at ? 'step' : undefined} onClick=${() => { if (s.id !== spec.status) setStatus(s.id); }}>${s.label}</button>`)}
+          </div>
+        </div>`}
+
+    <div class="spec-grid">
+    <div class="spec-main">
+    ${!editing && html`
         <article class="doc-wrap">
           <${Markdown} class="doc spec-doc" src=${spec.body} onImage=${openImage} decorate=${decorate}
             empty=${html`<button class="placeholder-btn" onClick=${() => setEditing(true)}>This spec is empty. Write it.</button>`} />
@@ -365,7 +377,6 @@ export function SpecPage({ id, route }) {
     <section class="block">
       <header class="block-head">
         <h2>Tickets</h2>
-        ${tickets.length ? html`<span class="muted small">${closed} of ${tickets.length} closed</span>` : null}
         <span class="grow"></span>
         <a class="btn ghost small" href=${`#/new?spec=${spec.number}&kind=task`}><${Icon} name="plus" size=${14} /> New ticket</a>
       </header>
@@ -387,7 +398,7 @@ export function SpecPage({ id, route }) {
         <button class="btn ghost small" onClick=${newDemo}><${Icon} name="plus" size=${14} /> New demo</button>
       </header>
       ${demos.length ? html`<ul class="link-list">
-        ${demos.map((d) => html`<li key=${d.id}><a href=${'#/demos/' + d.number}><${Icon} name="app-window" size=${15} /> ${d.title}</a>
+        ${demos.map((d) => html`<li key=${d.id}><a href=${'#/demos/' + d.number}><${Icon} name="app-window" size=${15} /> <span dir="auto">${d.title}</span></a>
           <span class="muted small">${nameOf(d.updated_by)}, <${Time} iso=${d.updated_at} /></span></li>`)}
       </ul>` : html`<p class="muted small">Prototype how this could look before anyone builds it.</p>`}
     </section>
@@ -398,6 +409,16 @@ export function SpecPage({ id, route }) {
         opener=${{ user_id: spec.created_by, at: spec.created_at, text: 'started this spec' }} />
       <${Composer} parentType="spec" parentId=${spec.id} onPosted=${reload} />
     </section>
+    </div>
+    <aside class="spec-side" aria-label="Sign-off and progress">
+      <${SignOff} spec=${spec} signoffs=${signoffs} onChange=${() => { reload(); refreshSpecs(); }} />
+      <section class="side-box" aria-label="Tickets">
+        <h2>Tickets</h2>
+        ${tickets.length ? html`<span class="bar big" aria-hidden="true"><span style=${{ width: share(closed) }}></span><span class="doing" style=${{ width: share(doing) }}></span></span>
+          <p class="muted small">${closed} of ${tickets.length} closed${doing ? `, ${doing} in progress` : ''}</p>` : html`<p class="muted small">No tickets yet.</p>`}
+      </section>
+    </aside>
+    </div>
     <p class="page-foot row gap">
       <button class="btn ghost small" onClick=${async () => {
         try { await patch(`/specs/${spec.number}`, { archived: !spec.archived_at }); await refreshSpecs(); reload(); toast(spec.archived_at ? 'Restored' : 'Archived. It’s hidden from the Specs list and pickers.'); } catch (e) { toast(e.message, 'error'); }

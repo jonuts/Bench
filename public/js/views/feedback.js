@@ -1,4 +1,4 @@
-// "Send feedback" in the sidebar: a short form that sends a note to the
+// "Send feedback" in the top bar (under More on phones): a short form that sends a note to the
 // operator of this Bench (env FEEDBACK_WORKSPACE_ID on the server).
 
 import { html, useState } from 'preact';

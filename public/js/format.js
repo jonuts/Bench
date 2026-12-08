@@ -80,6 +80,29 @@ export function dueInfo(due, status) {
   return { label: due === today ? 'Due today' : `Due ${shortDate(due)}`, overdue, today: due === today };
 }
 
+const THINGS = ['Nothing', 'One thing', 'Two things', 'Three things', 'Four things', 'Five things', 'Six things',
+  'Seven things', 'Eight things', 'Nine things', 'Ten things', 'Eleven things', 'Twelve things'];
+
+// The inbox headline: "Three things for you", "All caught up" at zero.
+export const forYou = (n) => (n ? `${THINGS[n] || n + ' things'} for you` : 'All caught up');
+
+// The tickets page headline: how many are in Doing, then open, due this week and overdue
+// (zero parts left out). The week ends on Saturday, as in the calendar.
+export function benchHeadline(tickets, now = new Date()) {
+  const today = localToday(now);
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 6 - now.getDay());
+  const weekEnd = localToday(end);
+  const open = tickets.filter((t) => OPEN.includes(t.status));
+  const doing = open.filter((t) => t.status === 'doing').length;
+  const week = open.filter((t) => t.due_date && t.due_date >= today && t.due_date <= weekEnd).length;
+  const overdue = open.filter((t) => t.due_date && t.due_date < today).length;
+  const sub = [`${open.length} open`, week && `${week} due this week`, overdue && `${overdue} overdue`].filter(Boolean).join(', ');
+  return { title: `${THINGS[doing] || doing + ' things'} on the bench`, sub };
+}
+
+// True when the first letter is Hebrew or Arabic (digits, bullets and spaces before it don't count).
+export const startsRtl = (text) => /^[^A-Za-z\u0590-\u08FF]*[\u0590-\u08FF]/.test(text);
+
 export function bytes(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;

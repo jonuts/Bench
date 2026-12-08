@@ -11,7 +11,7 @@ and R2 (images), all on the free tier.
   (New → To do → Doing → Review → Done, or Won't do), priority, assignee, due date,
   tags, milestone, spec and the page URL on your site. List or board view, with
   drag and drop between columns.
-- **Lighthouse-style search** that you can save as sidebar views:
+- **Lighthouse-style search** that you can save as views:
   `status:open kind:bug tag:brands assignee:me -tag:mobile sort:priority`
   (click the ? next to the search box for the full list). A search takes up to 20
   words and filter values; longer ones are refused with a plain message.
@@ -70,7 +70,7 @@ and R2 (images), all on the free tier.
 - Hebrew works everywhere (text direction is detected per paragraph).
 - **Send to Bench** bookmarklet (in Settings): one click on any page of your site
   opens a new feedback ticket with that page's URL filled in.
-- **Workspaces** for separate projects (sidebar menu → New workspace). Each has its own
+- **Workspaces** for separate projects (the Bench menu at the top left → New workspace). Each has its own
   tickets, specs, demos, screens, milestones, views and members. Invites add someone
   to one workspace only; type an email in Settings → People to send the link (needs the email setup below), or copy it. Someone who already has an account joins another workspace
   through an invite link, using their existing password.
@@ -202,7 +202,7 @@ screenshot library (modern-screenshot, MIT) only loads when someone clicks the b
 
 Set `FEEDBACK_WORKSPACE_ID` to the id of your own workspace under `[vars]` in
 `wrangler.toml` (the id is the number in `?ws=` links), then deploy, and everyone signed in
-gets a **Send feedback** button at the bottom of the sidebar. A short form (message, optional screenshot)
+gets a **Send feedback** button in the top bar (under More on phones). A short form (message, optional screenshot)
 creates a Feedback ticket in that workspace, marked "From Jane <jane@x> via in-app feedback",
 with the page they were on and their browser. Senders don't need to be members of that
 workspace and don't become members. Each person can send 10 an hour. Set it to `""` and the
@@ -462,7 +462,7 @@ API tokens, GitHub or feedback-button settings or people's notification settings
 ```
 public/              static front end (served as is)
   index.html, app.css
-  js/main.js         shell, sidebar, routes
+  js/main.js         shell, top bar, routes
   js/views/*.js      one file per page
   js/markup.js       screenshot markup editor
   js/ui.js           shared components (incl. the @mention text box)
