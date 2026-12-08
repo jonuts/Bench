@@ -35,7 +35,7 @@ with sync_playwright() as p:
     mcp('add_comment', {'number': t1, 'text': 'Claude says hi'})
     poll()
     wait("() => document.body.innerText.includes('Claude says hi')", 'ticket page: new comment from Claude appears')
-    wait("() => document.querySelector('select.prop-select').value === 'doing'", 'ticket page: status change from Claude appears')
+    wait("() => document.querySelector('[aria-label=Status] [aria-current=step]')?.innerText.trim() === 'Doing'", 'ticket page: status change from Claude appears')
     ctx.request.patch(BASE + f'/api/comments/{cm}', data=json.dumps({'body': 'my words, edited elsewhere'}), headers=H)
     poll()
     wait("() => document.body.innerText.includes('edited elsewhere')", 'ticket page: an edited comment appears')

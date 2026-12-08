@@ -39,7 +39,7 @@ with sync_playwright() as p:
     ok('SHOULD NOT SAVE' not in pg.inner_text('body') and 'Edited details' in pg.inner_text('body'), 'edit: cancel leaves the description alone')
 
     # 3. properties + assign
-    pg.select_option('select:has(option:text-is("Doing"))', label='Doing'); pg.wait_for_timeout(600)
+    pg.click('[aria-label="Status"] button:has-text("Doing")'); pg.wait_for_timeout(600)
     pg.select_option('select:has(option:text-is("Urgent"))', label='Urgent'); pg.wait_for_timeout(600)
     pg.click('button:text-is("Take it")'); pg.wait_for_timeout(800)
     t = pg.evaluate("async () => (await (await fetch('/api/tickets/1',{headers:{'x-bench':'1'}})).json()).ticket")
@@ -65,7 +65,7 @@ with sync_playwright() as p:
     t = pg.evaluate("async () => (await (await fetch('/api/tickets/1',{headers:{'x-bench':'1'}})).json()).ticket")
     ok(t['status']=='review', 'comment + status: status changed with the comment')
     pg.keyboard.press('Escape'); pg.click('body', position={'x':5,'y':5}); 
-    pg.select_option('select:has(option:text-is("Done"))', label='Done'); pg.wait_for_timeout(800)
+    pg.click('[aria-label="Status"] button:has-text("Done")'); pg.wait_for_timeout(800)
     t = pg.evaluate("async () => (await (await fetch('/api/tickets/1',{headers:{'x-bench':'1'}})).json()).ticket")
     ok(t['status']=='done' and t['closed_at'], 'close: ticket closed (done, closed_at set)')
     pg.goto(BASE+'/#/tickets'); pg.wait_for_timeout(1200)

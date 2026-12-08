@@ -86,7 +86,7 @@ with sync_playwright() as p:
     pg.click('#set-delete button.danger'); pg.wait_for_selector('.modal input'); pg.fill('.modal input', 'Scratch space'); pg.wait_for_timeout(200)
     pg.click('.modal button.danger'); pg.wait_for_timeout(1500)
     ok(pg.evaluate("() => localStorage.getItem('bench:ws')") == str(ws1), 'workspace: the app moved to the other workspace and forgot the deleted one')
-    ok(pg.locator('.brand-text').inner_text().find('Confirms') >= 0, 'workspace: sidebar shows the remaining workspace')
+    ok(pg.locator('.brand-text').inner_text().find('Confirms') >= 0, 'workspace: the top bar shows the remaining workspace')
     ok(len(ctx.request.get(BASE + '/api/session').json()['workspaces']) == 1, 'workspace: it is really gone')
     b.close()
 print('all passed' if all(R) else f'{R.count(False)} FAILED'); sys.exit(0 if all(R) else 1)

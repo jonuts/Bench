@@ -100,13 +100,14 @@ export function ActivityPage() {
         ${g.items.map((a) => {
           const [line, ...details] = sentence(a);
           const fresh = a.id > lastRead && a.user_id !== myId;
-          return html`<li class=${'feed-item' + (fresh ? ' fresh' : '')} key=${a.id}>
+          return html`<li class=${'feed-item' + (fresh ? ' unread' : '')} key=${a.id}>
+            <span class="unread-dot" role=${fresh ? 'img' : null} aria-label=${fresh ? 'New' : null} aria-hidden=${fresh ? null : 'true'}></span>
             <${Avatar} id=${a.user_id} size=${26} />
             <div class="feed-body">
-              <p><strong>${actorOf(a)}</strong> ${line} <${Time} iso=${a.created_at} />
-                ${fresh && html`<span class="new-chip">New</span>`}</p>
+              <p><strong>${actorOf(a)}</strong> ${line}</p>
               ${details.filter(Boolean).map((x) => html`<p class="feed-detail">${x}</p>`)}
             </div>
+            <${Time} iso=${a.created_at} />
           </li>`;
         })}
       </ol>

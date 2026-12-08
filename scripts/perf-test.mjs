@@ -43,7 +43,7 @@ for (let i = 0; i < nums.length; i += 20) {
     api('POST', '/comments', { parent_type: 'ticket', parent_id: num, body: `comment ${c} on ${num} ${pick(words, num + c)}` }).catch(() => null))));
 }
 console.log(`seeded ${nums.length} tickets in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-// a few views so the sidebar counts have something to do
+// a few saved views so their counts have something to do
 for (const q of ['status:open kind:bug', 'assignee:me status:open', 'tag:checkout']) await api('POST', '/views', { name: q, query: q });
 
 async function time(label, path, reps = 5) {
@@ -69,7 +69,7 @@ await time('unread:yes', '/tickets?q=' + e('unread:yes'));
 await time('has:files', '/tickets?q=' + e('has:files'));
 await time('is:blocked', '/tickets?q=' + e('is:blocked'));
 await time('board (no status)', '/tickets?q=' + e(''));
-await time('sidebar views + counts', '/views');
+await time('saved views + counts', '/views');
 await time('pulse', '/pulse');
 // The list is capped (500) but must say so, and "show all" must lift the cap.
 const capped = (await api('GET', '/tickets?q=' + e('status:all'))).j;

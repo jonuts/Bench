@@ -2,7 +2,7 @@
 
 import { html, useEffect, useErrorBoundary } from 'preact';
 import { reportError } from '../errors.js';
-import { Icon, Logo } from '../ui.js';
+import { Dial, Icon } from '../ui.js';
 
 export const CONTACT = 'bench@toranify.com';
 
@@ -21,18 +21,32 @@ const FEATURES = [
   ['sparkles', 'A Claude connector', 'Connect Claude to your workspace. It can read specs, pick up tickets you assign to it and report back in comments.'],
 ];
 
+// A picture of a board for the hero: illustration only, so hidden from screen readers and not clickable.
+const SAMPLE = [
+  ['todo', 'To do', ['Show lug-to-lug and case thickness', 'Write the About page']],
+  ['doing', 'Doing', ['Import drops brands with no Instagram', 'Ask brands for press kits']],
+  ['review', 'In review', ['Price shows two currencies']],
+];
+
 export function LandingPage() {
   useEffect(() => { document.title = 'Bench: a small, calm project tracker'; }, []);
   return html`<div class="landing">
     <header class="land-top">
-      <a class="land-brand" href="/"><${Logo} size=${28} /><strong>Bench</strong></a>
+      <a class="land-brand" href="/"><strong>Bench</strong></a>
       <nav><a class="btn ghost" href="#/login">Sign in</a><a class="btn primary" href="#/signup">Sign up</a></nav>
     </header>
     <main class="land-main" id="main">
       <section class="land-hero">
-        <h1>A small, calm project tracker for small teams.</h1>
-        <p class="land-lead">Tickets, specs, demos and screens in one quiet place, so a handful of people can keep track of what they are making without a heavy tool in the way.</p>
-        <p class="land-cta"><a class="btn primary big" href="#/signup">Sign up</a><a class="btn big" href="#/login">Sign in</a></p>
+        <div class="land-copy">
+          <h1>A small, calm project tracker for small teams.</h1>
+          <p class="land-lead">Tickets, specs, demos and screens in one quiet place, so a handful of people can keep track of what they are making without a heavy tool in the way.</p>
+          <p class="land-cta"><a class="btn primary big" href="#/signup">Sign up</a><a class="btn big" href="#/login">Sign in</a></p>
+        </div>
+        <div class="land-board" aria-hidden="true">
+          ${SAMPLE.map(([s, name, cards]) => html`<div class=${s === 'doing' ? 'col lit' : 'col'} key=${s}>
+            <div class="col-head"><${Dial} status=${s} /><span class="col-name">${name}</span><span class="count">${cards.length}</span></div>
+            <div class="col-body">${cards.map((t) => html`<div class="card" key=${t}>${t}</div>`)}</div></div>`)}
+        </div>
       </section>
       <section class="land-features" aria-label="What is in Bench">
         ${FEATURES.map(([icon, title, text]) => html`<div class="land-feature" key=${title}>

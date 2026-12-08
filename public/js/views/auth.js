@@ -5,13 +5,13 @@
 import { html, useEffect, useRef, useState } from 'preact';
 import { get, post } from '../api.js';
 import { getState, go, setState, useRoute } from '../store.js';
-import { ErrorNote, Loading, Logo } from '../ui.js';
+import { ErrorNote, Loading } from '../ui.js';
 import { CONTACT } from './landing.js';
 
 function AuthCard({ title, lead, children }) {
   return html`<div class="auth">
     <div class="auth-card">
-      <div class="auth-brand"><${Logo} size=${34} /><strong>Bench</strong></div>
+      <div class="auth-brand"><strong>Bench</strong></div>
       <h1>${title}</h1>
       ${lead && html`<p class="lead">${lead}</p>`}
       ${children}
@@ -100,7 +100,7 @@ export function SetupPage() {
   useEffect(() => { document.title = 'Set up Bench'; }, []);
   const done = (s) => { setState({ session: s, needsSetup: false }); go('/me', { replace: true }); };
   const wsFields = html`<div class="field-grid">
-    <label class="field"><span class="field-label">Workspace name</span><input required ...${bind('workspace_name')} /></label>
+    <label class="field"><span class="field-label">Workspace name</span><input required dir="auto" ...${bind('workspace_name')} /></label>
     <label class="field"><span class="field-label">Your site</span><input type="url" ...${bind('site_url')} /></label>
   </div>`;
   if (auth.password) {
@@ -112,7 +112,7 @@ export function SetupPage() {
     };
     return html`<${AuthCard} title="Set up Bench" lead="You’re the first one here, so this creates the owner account. Afterwards you can invite your partner from Settings.">
       <form class="form" onSubmit=${submit}>
-        <label class="field"><span class="field-label">Your name</span><input autocomplete="name" required ...${bind('name')} /></label>
+        <label class="field"><span class="field-label">Your name</span><input autocomplete="name" required dir="auto" ...${bind('name')} /></label>
         <label class="field"><span class="field-label">Email</span><input type="email" autocomplete="email" required ...${bind('email')} /></label>
         <label class="field"><span class="field-label">Password</span><input type="password" autocomplete="new-password" minLength="8" required ...${bind('password')} /></label>
         ${wsFields}
@@ -126,7 +126,7 @@ export function SetupPage() {
     ${auth.google && html`<${GoogleButton} intent="setup" extra=${{ workspace_name: v.workspace_name, site_url: v.site_url }} />`}
     ${auth.google && auth.email && html`<${Or} />`}
     ${auth.email && html`<${CodeForm} sendPath="/setup/code"
-      before=${html`<label class="field"><span class="field-label">Your name</span><input autocomplete="name" required ...${bind('name')} /></label>`}
+      before=${html`<label class="field"><span class="field-label">Your name</span><input autocomplete="name" required dir="auto" ...${bind('name')} /></label>`}
       verify=${async ({ email, code }) => done(await post('/setup', { ...v, email, code }))} />`}
   <//>`;
 }
@@ -145,7 +145,7 @@ export function SignupPage({ route }) {
   return html`<${AuthCard} title="Create a workspace" lead="Free while Bench is new. You’ll be able to invite your team straight after.">
     <div class="form">
       <label class="field"><span class="field-label">Workspace name</span>
-        <input required placeholder="Your project or company" ...${bind('workspace_name')} /></label>
+        <input required placeholder="Your project or company" dir="auto" ...${bind('workspace_name')} /></label>
       <label class="field"><span class="field-label">Your website <span class="muted">(optional)</span></span>
         <input type="url" placeholder="https://…" ...${bind('site_url')} /></label>
     </div>
@@ -154,7 +154,7 @@ export function SignupPage({ route }) {
       <${GoogleButton} intent="signup" extra=${{ workspace_name: v.workspace_name, site_url: v.site_url }} label="Sign up with Google" /></div>`}
     ${auth.google && auth.email && html`<${Or} />`}
     ${auth.email && html`<${CodeForm} sendPath="/signup/code" verifyLabel="Create workspace"
-      before=${html`<label class="field"><span class="field-label">Your name</span><input autocomplete="name" ...${bind('name')} /></label>`}
+      before=${html`<label class="field"><span class="field-label">Your name</span><input autocomplete="name" dir="auto" ...${bind('name')} /></label>`}
       verify=${async ({ email, code }) => {
         if (!v.workspace_name.trim()) throw new Error('Name your workspace first (above)');
         done(await post('/signup', { ...v, email, code }));
@@ -245,7 +245,7 @@ export function InvitePage({ token }) {
     };
     return html`<${AuthCard} title=${`Join ${info.workspace_name} on Bench`} lead="Create your account. Already have one? Use its email and password and skip the name.">
       <form class="form" onSubmit=${submit}>
-        <label class="field"><span class="field-label">Your name</span><input autocomplete="name" ...${bind('name')} /></label>
+        <label class="field"><span class="field-label">Your name</span><input autocomplete="name" dir="auto" ...${bind('name')} /></label>
         <label class="field"><span class="field-label">Email</span><input type="email" autocomplete="email" required ...${bind('email')} /></label>
         <label class="field"><span class="field-label">Password</span><input type="password" autocomplete="new-password" minLength="8" required ...${bind('password')} /></label>
         <${ErrorNote} error=${error} />
@@ -258,7 +258,7 @@ export function InvitePage({ token }) {
     ${auth.google && auth.email && html`<${Or} />`}
     ${auth.email && html`<${CodeForm} sendPath=${`/invite/${encodeURIComponent(token)}/code`} buttonLabel="Email me a code"
       onSent=${(r) => setExisting(!!r.existing)}
-      before=${html`<label class="field"><span class="field-label">Your name</span><input autocomplete="name" ...${bind('name')} />
+      before=${html`<label class="field"><span class="field-label">Your name</span><input autocomplete="name" dir="auto" ...${bind('name')} />
         <span class="hint">Not needed if you already have a Bench account.</span></label>`}
       verify=${async ({ email, code }) => {
         if (!existing && !v.name.trim()) throw new Error('Enter your name (above) first');

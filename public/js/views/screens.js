@@ -18,9 +18,9 @@ const SCOPES = [
 ];
 
 function parentLink(f) {
-  if (f.parent_type === 'ticket') return html`<a href=${'#/t/' + f.parent_number}>#${f.parent_number} ${f.parent_title}</a>`;
-  if (f.parent_type === 'spec') return html`<a href=${'#/specs/' + f.parent_number}>Spec: ${f.parent_title}</a>`;
-  if (f.parent_type === 'demo') return html`<a href=${'#/demos/' + f.parent_number}>Demo: ${f.parent_title}</a>`;
+  if (f.parent_type === 'ticket') return html`<a href=${'#/t/' + f.parent_number}>#${f.parent_number} <span dir="auto">${f.parent_title}</span></a>`;
+  if (f.parent_type === 'spec') return html`<a href=${'#/specs/' + f.parent_number}>Spec: <span dir="auto">${f.parent_title}</span></a>`;
+  if (f.parent_type === 'demo') return html`<a href=${'#/demos/' + f.parent_number}>Demo: <span dir="auto">${f.parent_title}</span></a>`;
   return html`<span class="muted">Not on a ticket yet</span>`;
 }
 

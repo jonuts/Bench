@@ -66,11 +66,12 @@ export function MilestonesPage() {
     }
     const pct = m.total ? Math.round((m.closed / m.total) * 100) : 0;
     const late = m.due_date && m.due_date < today && !m.completed_at && m.closed < m.total;
-    return html`<li class=${'milestone' + (m.completed_at ? ' complete' : '')} key=${m.id}>
+    return html`<li class=${'milestone' + (m.completed_at ? ' complete' : '') + (m.archived_at ? ' archived' : '')} key=${m.id}>
       <div class="milestone-head">
         <h2><a href=${'#' + ticketsUrl(`milestone:${m.number}`)} dir="auto">${m.title}</a></h2>
+        ${m.archived_at && html`<span class="tag">Archived</span>`}
         <span class=${'muted small' + (late ? ' late' : '')}>
-          ${m.completed_at ? `Completed ${shortDate(m.completed_at)}` : m.due_date ? `${late ? 'Was due' : 'Target'} ${shortDate(m.due_date)}` : 'No target date'}</span>
+          ${m.completed_at ? `Completed ${shortDate(m.completed_at)}` : m.due_date ? `${late ? 'Late, was due' : 'Target'} ${shortDate(m.due_date)}` : 'No target date'}</span>
       </div>
       <div class="milestone-progress">
         <span class="bar big"><span style=${{ width: pct + '%' }}></span></span>

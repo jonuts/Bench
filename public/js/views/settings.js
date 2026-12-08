@@ -4,11 +4,23 @@
 import { html, useEffect, useState } from 'preact';
 import { api, del, get, patch, post } from '../api.js';
 import { KINDS, PRIORITIES, fullDate, plural } from '../format.js';
-import { afterWorkspaceDeleted, members, refreshLists, refreshTemplates, setState, settings, useStore, workspace } from '../store.js';
+import { afterWorkspaceDeleted, members, pref, refreshLists, refreshTemplates, setPref, setState, settings, useStore, workspace } from '../store.js';
 import { Avatar, ErrorNote, Icon, Modal, clearDrafts, copyText, toast } from '../ui.js';
 
 function Section({ id, title, lead, children }) {
-  return html`<section class="settings-section" id=${id ? 'set-' + id : undefined}><h2>${title}</h2>${lead && html`<p class="muted small">${lead}</p>`}${children}</section>`;
+  return html`<section class="settings-section" id=${'set-' + id}><h2>${title}</h2>${lead && html`<p class="muted small">${lead}</p>`}${children}</section>`;
+}
+
+// ---------- appearance ----------
+
+const THEMES = [['', 'Match device'], ['light', 'Light'], ['dark', 'Dark']];
+
+function Appearance() {
+  const [theme, setTheme] = useState(pref('theme', ''));
+  const pick = (t) => { setTheme(t); setPref('theme', t || null); window.applyTheme(t); }; // applyTheme: inline script in index.html
+  return html`<div class="seg" role="group" aria-label="Appearance">
+    ${THEMES.map(([v, l]) => html`<button class=${theme === v ? 'on' : ''} aria-pressed=${theme === v} onClick=${() => pick(v)}>${l}</button>`)}
+  </div>`;
 }
 
 // ---------- notifications ----------
@@ -202,7 +214,7 @@ function Tokens() {
   const ws = workspace();
   return html`<div class="form">
     ${list?.length ? html`<ul class="plain-list">${list.map((t) => html`<li key=${t.id}>
-      <${Icon} name="key-round" size=${15} /><strong>${t.name}</strong>
+      <${Icon} name="key-round" size=${15} /><strong dir="auto">${t.name}</strong>
       <span class="muted small">made ${fullDate(t.created_at)}${t.last_used_at ? `, last used ${fullDate(t.last_used_at)}` : ', never used'}</span>
       <span class="grow"></span>
       <button class="btn ghost small danger" onClick=${async () => { if (confirm(`Revoke “${t.name}”? Anything using it stops working.`)) { await del(`/tokens/${t.id}`); load(); } }}>Revoke</button>
@@ -290,7 +302,7 @@ function Claude() {
       <p class="small muted">Claude acts as you: tickets it creates or changes show as “you (via Claude)” in the activity feed. It can’t change your password, settings or members. To hand Claude a ticket, assign it to Claude and say “pick up my Claude tickets”.</p>
     </details>
     ${list?.length ? html`<h3 class="sub-h">Connected</h3><ul class="plain-list">${list.map((g) => html`<li key=${g.id}>
-      <${Icon} name="plug" size=${15} /><strong>${g.client_name}</strong>
+      <${Icon} name="plug" size=${15} /><strong dir="auto">${g.client_name}</strong>
       <span class="muted small">connected ${fullDate(g.created_at)}${g.active_at ? `, last used ${fullDate(g.active_at)}` : ''}</span>
       <span class="grow"></span>
       <button class="btn ghost small danger" onClick=${() => disconnect(g)}>Disconnect</button>
@@ -475,7 +487,7 @@ function DeleteWorkspace() {
     } catch (err) { setError(err); setBusy(false); }
   };
   if ((st.session.workspaces || []).length < 2) {
-    return html`<p class="small muted">This is your only workspace, so it can’t be deleted. Make another one first (sidebar menu → New workspace).</p>`;
+    return html`<p class="small muted">This is your only workspace, so it can’t be deleted. Make another one first (the Bench menu at the top left → New workspace).</p>`;
   }
   return html`<div>
     <button class="btn danger" onClick=${start}><${Icon} name="trash-2" size=${15} /> Delete workspace…</button>
@@ -586,15 +598,32 @@ export function SettingsPage({ route }) {
 
   const origin = location.origin;
   const bookmarklet = `javascript:(()=>{window.open('${origin}/#/new?ws=${workspace()?.id}&kind=feedback&url='+encodeURIComponent(location.href),'_blank')})()`;
+  const people = members().filter((m) => m.kind !== 'agent');
+  const agents = members().filter((m) => m.kind === 'agent');
+  const removeBtn = (m) => user.role === 'owner' && html`<button class="btn ghost danger small" onClick=${() => {
+    if (confirm(`Remove ${m.name} from ${s.workspace_name}? Their tickets and comments stay.`)) run(() => del(`/members/${m.id}`), 'Removed');
+  }}>Remove</button>`;
+  // Same order and conditions as the sections below.
+  const nav = [['workspace', 'Workspace'], ['people', 'People'], ['account', 'Your account'], ['appearance', 'Appearance'],
+    ['notifications', 'Notifications'], ['templates', 'Ticket templates'], ['feedback', 'Feedback button'], ['claude', 'Claude and other apps'],
+    ['github', 'GitHub'], ['webhooks', 'Webhooks'], ['api', 'API tokens'], ['import', 'Import'], ['bookmarklet', 'Send pages to Bench'],
+    ['keyboard', 'Keyboard'], ['backup', 'Backup'], user.role === 'owner' && ['delete', 'Delete workspace'], st.session.is_admin && ['errors', 'Errors']].filter(Boolean);
+  const current = section || nav[0][0];
 
   return html`<div class="page settings-page">
     <header class="page-head"><h1>Settings</h1></header>
+    <div class="settings-layout">
+    <nav class="settings-nav" aria-label="Settings sections">
+      ${nav.map(([id, label]) => html`<a key=${id} href=${'#/settings?s=' + id} aria-current=${id === current ? 'true' : undefined}
+        onClick=${() => document.getElementById('set-' + id)?.scrollIntoView({ block: 'start' })}>${label}</a>`)}
+    </nav>
+    <div class="settings-main">
 
-    <${Section} title=${`Workspace: ${s.workspace_name}`} lead="Switch or add workspaces from the menu at the top of the sidebar.">
+    <${Section} id="workspace" title=${`Workspace: ${s.workspace_name}`} lead="Switch or add workspaces from the Bench menu at the top left.">
       <form class="form" onSubmit=${(e) => { e.preventDefault(); run(() => patch('/settings', ws), 'Workspace saved'); }}>
         <div class="field-grid">
           <label class="field"><span class="field-label">Name</span>
-            <input value=${ws.workspace_name} onInput=${(e) => setWs({ ...ws, workspace_name: e.target.value })} /></label>
+            <input dir="auto" value=${ws.workspace_name} onInput=${(e) => setWs({ ...ws, workspace_name: e.target.value })} /></label>
           <label class="field"><span class="field-label">Your site</span>
             <input type="url" value=${ws.site_url} onInput=${(e) => setWs({ ...ws, site_url: e.target.value })} />
             <span class="hint">Optional. New demos can load this site’s stylesheet.</span></label>
@@ -603,25 +632,29 @@ export function SettingsPage({ route }) {
       </form>
     <//>
 
-    <${Section} title="People" lead=${`Invites add someone to ${s.workspace_name} only, not your other workspaces. Links work once and expire after 7 days.`}>
+    <${Section} id="people" title="People" lead=${`Invites add someone to ${s.workspace_name} only, not your other workspaces. Links work once and expire after 7 days.`}>
+      <h3 class="sub-h">Members</h3>
       <ul class="people">
-        ${members().map((m) => html`<li key=${m.id} class=${m.disabled ? 'disabled' : ''}>
+        ${people.map((m) => html`<li key=${m.id} class=${m.disabled ? 'disabled' : ''}>
           <${Avatar} id=${m.id} size=${30} />
-          ${m.kind === 'agent'
-            ? html`<span class="person"><strong>${m.name}</strong><span class="agent-badge">Agent</span>
-                <span class="muted small">Assign tickets to Claude, then ask Claude to pick them up through the connector.</span></span>`
-            : html`<span class="person"><strong>${m.name}${m.id === user.id ? ' (you)' : ''}</strong>
-                <span class="muted small">${m.email}${m.role === 'owner' ? ', owner' : ''}</span></span>`}
+          <span class="person"><strong dir="auto">${m.name}${m.id === user.id ? ' (you)' : ''}</strong>
+            <span class="muted small">${m.email}${m.role === 'owner' ? ', owner' : ''}</span></span>
           ${m.id !== user.id && !m.disabled && html`<span class="row gap">
-            ${st.session.auth?.password && m.kind !== 'agent' && html`<button class="btn ghost small" onClick=${async () => { const r = await run(() => post(`/members/${m.id}/reset`)); if (r) setReset({ ...r, name: m.name }); }}>
+            ${st.session.auth?.password && html`<button class="btn ghost small" onClick=${async () => { const r = await run(() => post(`/members/${m.id}/reset`)); if (r) setReset({ ...r, name: m.name }); }}>
               <${Icon} name="key-round" size=${14} /> Reset link</button>`}
-            ${user.role === 'owner' && html`<button class="btn ghost danger small" onClick=${() => {
-              if (confirm(`Remove ${m.name} from ${s.workspace_name}? Their tickets and comments stay.`)) run(() => del(`/members/${m.id}`), 'Removed');
-            }}>Remove</button>`}
+            ${removeBtn(m)}
           </span>`}
         </li>`)}
       </ul>
-      ${user.role === 'owner' && !members().some((m) => m.kind === 'agent') && html`<p class="small">
+      ${(agents.length || user.role === 'owner') && html`<h3 class="sub-h">Agents</h3>`}
+      ${agents.length ? html`<ul class="people">
+        ${agents.map((m) => html`<li key=${m.id} class=${m.disabled ? 'disabled' : ''}>
+          <${Avatar} id=${m.id} size=${30} />
+          <span class="person"><span class="row gap"><strong dir="auto">${m.name}</strong><span class="tag">Agent</span></span>
+            <span class="muted small">Assign tickets to Claude, then ask Claude to pick them up through the connector.</span></span>
+          ${!m.disabled && removeBtn(m)}
+        </li>`)}
+      </ul>` : user.role === 'owner' && html`<p class="small">
         <button class="link-btn" onClick=${() => run(() => post('/members/claude'), 'Claude added')}>Add Claude to this workspace</button>
         <span class="muted"> so tickets can be assigned to it.</span></p>`}
       ${reset && html`<div class="panel"><p class="small">Password reset link for <strong>${reset.name}</strong>:</p>
@@ -652,10 +685,10 @@ export function SettingsPage({ route }) {
       </details>` : null}
     <//>
 
-    <${Section} title="Your account">
+    <${Section} id="account" title="Your account">
       <form class="form" onSubmit=${(e) => { e.preventDefault(); run(() => patch('/me', acct), 'Saved'); }}>
         <div class="field-grid">
-          <label class="field"><span class="field-label">Name</span><input value=${acct.name} onInput=${(e) => setAcct({ ...acct, name: e.target.value })} /></label>
+          <label class="field"><span class="field-label">Name</span><input dir="auto" value=${acct.name} onInput=${(e) => setAcct({ ...acct, name: e.target.value })} /></label>
           <label class="field"><span class="field-label">Email</span><input type="email" value=${acct.email} onInput=${(e) => setAcct({ ...acct, email: e.target.value })} /></label>
         </div>
         <div class="form-actions"><button class="btn">Save</button></div>
@@ -674,6 +707,10 @@ export function SettingsPage({ route }) {
         <div class="form-actions"><button class="btn" disabled=${!pw.current_password || pw.new_password.length < 8}>Change password</button></div>
       </form>` : html`<p class="small muted">You sign in with Google or a code sent to this email. There’s no password to remember.</p>`}
       <${DeleteAccount} />
+    <//>
+
+    <${Section} id="appearance" title="Appearance" lead="Saved on this device.">
+      <${Appearance} />
     <//>
 
     <${Section} id="notifications" title="Notifications" lead="Your Inbox always collects mentions, assignments, and replies on tickets you opened or own. Choose what also reaches your phone or email.">
@@ -708,7 +745,7 @@ export function SettingsPage({ route }) {
       <${Import} />
     <//>
 
-    <${Section} title="Send pages to Bench" lead=${`Drag this button to your bookmarks bar. On any web page, click it to start a feedback ticket in ${s.workspace_name} with that page filled in.`}>
+    <${Section} id="bookmarklet" title="Send pages to Bench" lead=${`Drag this button to your bookmarks bar. On any web page, click it to start a feedback ticket in ${s.workspace_name} with that page filled in.`}>
       <p><a class="btn bookmarklet" href=${bookmarklet} onClick=${(e) => { e.preventDefault(); toast('Drag it to your bookmarks bar instead of clicking'); }}>
         <${Icon} name="bookmark" size=${15} /> Send to Bench</a></p>
       <p class="muted small">${st.session.capture_enabled
@@ -716,12 +753,12 @@ export function SettingsPage({ route }) {
         : 'Page capture is off. To screenshot pages straight from Bench, follow “Capture pages” in the README.'}</p>
     <//>
 
-    <${Section} title="Keyboard">
+    <${Section} id="keyboard" title="Keyboard">
       <p class="small">Press <kbd>?</kbd> anywhere for every shortcut, and <kbd>Ctrl</kbd>/<kbd>⌘</kbd> <kbd>K</kbd> to jump anywhere.</p>
       <p><button class="btn small" onClick=${() => setState({ shortcuts: true })}><${Icon} name="keyboard" size=${14} /> Show shortcuts</button></p>
     <//>
 
-    <${Section} title="Backup" lead=${`A JSON file with every ticket, comment, spec revision, sign-off, demo, milestone, link, saved view, template and activity entry in ${s.workspace_name}, plus the names and sizes of its files. The files themselves (screens, images, attachments) aren’t in it: download the ones you need from their tickets.`}>
+    <${Section} id="backup" title="Backup" lead=${`A JSON file with every ticket, comment, spec revision, sign-off, demo, milestone, link, saved view, template and activity entry in ${s.workspace_name}, plus the names and sizes of its files. The files themselves (screens, images, attachments) aren’t in it: download the ones you need from their tickets.`}>
       <p><a class="btn" href=${`/api/export?ws=${workspace()?.id}`} download><${Icon} name="download" size=${15} /> Download backup</a></p>
     <//>
 
@@ -740,5 +777,7 @@ export function SettingsPage({ route }) {
       location.hash = '#/tickets';
     }}>
       <${Icon} name="log-out" size=${15} /> Sign out</button></p>
+    </div>
+    </div>
   </div>`;
 }

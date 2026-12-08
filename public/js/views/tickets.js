@@ -3,7 +3,7 @@
 import { html, useEffect, useRef, useState } from 'preact';
 import { del, get, patch, post } from '../api.js';
 import {
-  BOARD_STATUSES, PRIORITIES, STATUSES, dueInfo, isClosed, parseQuickAdd, plural, statusLabel, stripStatus,
+  BOARD_STATUSES, PRIORITIES, STATUSES, benchHeadline, dueInfo, isClosed, parseQuickAdd, plural, statusLabel, stripStatus,
 } from '../format.js';
 import {
   activeMembers, go, me, pref, refreshMilestones, refreshViews, setPref, ticketsUrl, useStore, workspace,
@@ -108,14 +108,14 @@ function TicketRow({ t, selected, onSelect, cursor, selecting }) {
       <span class="trow-check" role="checkbox" aria-checked=${selected} aria-label=${`Select #${t.number}`} tabindex="-1"
         onClick=${(e) => { e.preventDefault(); e.stopPropagation(); onSelect(t.number, e.shiftKey); }}>
         ${selected ? html`<${Icon} name="check" size=${12} />` : null}</span>
-      ${t.unread ? html`<span class="unread-dot" title="Changed since you last looked"></span>` : null}<${Dial} status=${t.status} /></span>
+      <${Dial} status=${t.status} /></span>
     <span class="trow-num">${t.number}</span>
-    <span class="trow-title"><${KindIcon} kind=${t.kind} /><span dir="auto">${t.title}</span></span>
+    <span class="trow-title">${t.unread ? html`<span class="unread-dot" title="Changed since you last looked"></span>` : null}<${KindIcon} kind=${t.kind} /><span dir="auto">${t.title}</span></span>
     <span class="trow-meta">
       <${Chips} t=${t} />
       <${Priority} priority=${t.priority} />
-      ${tags.slice(0, 3).map((tag) => html`<span class="tag" key=${tag}>${tag}</span>`)}
-      ${due && html`<span class=${'due' + (due.overdue ? ' overdue' : '')}>${due.overdue ? 'Overdue, ' + due.label.toLowerCase() : due.label}</span>`}
+      ${tags.slice(0, 3).map((tag) => html`<span class="tag" key=${tag} dir="auto">${tag}</span>`)}
+      ${due && html`<span class=${'due' + (due.overdue ? ' overdue' : '') + (due.today ? ' today' : '')}>${due.overdue ? 'Overdue, ' + due.label.toLowerCase() : due.label}</span>`}
       ${t.file_count ? html`<span class="meta-count" title=${plural(t.file_count, 'file')}><${Icon} name="paperclip" size=${13} />${t.file_count}</span>` : null}
       ${t.comment_count ? html`<span class="meta-count" title=${plural(t.comment_count, 'comment')}><${Icon} name="message-square" size=${13} />${t.comment_count}</span>` : null}
     </span>
@@ -190,9 +190,9 @@ function Card({ t, onDragStart, onDragEnd, dragging }) {
     ${t.cover_id ? html`<span class="card-cover"><img src=${`/api/files/${t.cover_number}/thumb?ws=${workspace()?.id}`} alt="" loading="lazy" draggable="false" /></span>` : null}
     <span class="card-title" dir="auto">${t.title}</span>
     <span class="card-meta">
-      <span class="card-num">${t.unread ? html`<span class="unread-dot"></span>` : null}<${KindIcon} kind=${t.kind} size=${13} />${t.number}</span>
+      <span class="card-num">${t.unread ? html`<span class="unread-dot" title="Changed since you last looked"></span>` : null}<${KindIcon} kind=${t.kind} size=${13} />#${t.number}</span>
       <${Priority} priority=${t.priority} />
-      ${due && html`<span class=${'due' + (due.overdue ? ' overdue' : '')}>${due.label.replace('Due ', '')}</span>`}
+      ${due && html`<span class=${'due' + (due.overdue ? ' overdue' : '') + (due.today ? ' today' : '')}>${due.today ? 'Today' : due.label.replace('Due ', '')}</span>`}
       <${Chips} t=${t} />
       ${t.comment_count ? html`<span class="meta-count"><${Icon} name="message-square" size=${12} />${t.comment_count}</span>` : null}
       <span class="grow"></span>
@@ -202,6 +202,9 @@ function Card({ t, onDragStart, onDragEnd, dragging }) {
 }
 
 const DONE_LIMIT = 15;
+// The list's groups, in order: what's moving first, closed last.
+const GROUPS = ['doing', 'review', 'todo', 'new', 'done', 'wontdo'];
+export const groupLabel = (s) => (s === 'review' ? 'In review' : statusLabel(s));
 
 function Board({ tickets, setTickets, reload, q }) {
   const [dragId, setDragId] = useState(null);
@@ -246,7 +249,7 @@ function Board({ tickets, setTickets, reload, q }) {
 
   return html`<div class="board" role="list">
     ${cols.map(({ s, items, hidden }) => html`
-      <section class=${'col' + (over && over.s === s ? ' over' : '')} key=${s} aria-label=${statusLabel(s)}
+      <section class=${'col' + (s === 'doing' ? ' lit' : '') + (over && over.s === s ? ' over' : '')} key=${s} aria-label=${groupLabel(s)}
         onDragOver=${(e) => {
           if (!dragId) return;
           e.preventDefault();
@@ -263,9 +266,9 @@ function Board({ tickets, setTickets, reload, q }) {
           setDragId(null);
         }}>
         <header class="col-head">
-          <${Dial} status=${s} /><span class="col-name">${statusLabel(s)}</span><span class="count">${items.length}</span>
+          <${Dial} status=${s} /><span class="col-name">${groupLabel(s)}</span><span class="count">${items.length}</span>
           <span class="grow"></span>
-          <button class="icon-btn" title=${`Add to ${statusLabel(s)}`} onClick=${() => setAdding(s)}><${Icon} name="plus" size=${15} /></button>
+          <button class="icon-btn" title=${`Add to ${groupLabel(s)}`} onClick=${() => setAdding(s)}><${Icon} name="plus" size=${15} /></button>
         </header>
         <div class="col-body">
           ${adding === s && html`<${QuickAdd} compact status=${s} autoFocus onCancel=${() => setAdding(null)}
@@ -332,7 +335,11 @@ export function TicketsPage({ route }) {
   const [cursor, setCursor] = useState(-1);
   const lastPick = useRef(null);
   useEffect(() => { setSelected([]); setSelectMode(false); setCursor(-1); }, [q, mode, st.session.workspace?.id]);
-  const visible = mode === 'list' ? data || [] : [];
+  // Grouped by status unless the search sorts explicitly. Rows are put in display order
+  // here, so the keyboard cursor and shift-select index exactly what is shown.
+  const grouped = !/(^|\s)sort:/i.test(q);
+  const rows = grouped ? GROUPS.flatMap((s) => (data || []).filter((t) => t.status === s)) : data || [];
+  const visible = mode === 'list' ? rows : [];
   const toggle = (num, range) => {
     setSelected((sel) => {
       if (range && lastPick.current !== null) {
@@ -395,11 +402,11 @@ export function TicketsPage({ route }) {
     try {
       await post('/views', { name: name.trim(), query: q });
       await refreshViews();
-      toast(`Saved “${name.trim()}” to the sidebar`);
+      toast(`Saved “${name.trim()}” as a view`);
     } catch (e) { toast(e.message, 'error'); }
   };
   const removeView = async () => {
-    if (!confirm(`Remove the view “${view.name}” from the sidebar? Tickets aren’t affected.`)) return;
+    if (!confirm(`Remove the view “${view.name}”? Tickets aren’t affected.`)) return;
     await del(`/views/${view.number}`);
     await refreshViews();
     go(ticketsUrl('status:open'));
@@ -412,41 +419,53 @@ export function TicketsPage({ route }) {
   };
 
   const tickets = data || [];
+  // No counts in calendar mode: it loads its own tickets, by month.
+  const head = mode !== 'calendar' && data ? benchHeadline(tickets) : { title: 'Tickets' };
+  const row = (t) => html`<${TicketRow} key=${t.id} t=${t} selected=${selected.includes(t.number)}
+    selecting=${selectMode || selected.length > 0} cursor=${rows[cursor] === t} onSelect=${toggle} />`;
   return html`<div class=${'page tickets-page mode-' + mode}>
-    <header class="page-head">
-      <h1>${title}</h1>
+    <header class="page-head tickets-head">
+      <div class="lede">
+        <h1>${head.title}</h1>
+        ${head.sub && html`<p class="lede-sub">${head.sub}</p>`}
+      </div>
+      <div class="head-tools">
+        <form class="searchbar" role="search" onSubmit=${(e) => { e.preventDefault(); search(draft); }}>
+          <label class="find-label" for="search">Find</label>
+          <input id="search" ref=${searchRef} dir="auto" value=${draft} placeholder="Search, or filter like status:open tag:brands"
+            aria-label="Find tickets" autocomplete="off" spellcheck="false" role="combobox" aria-expanded=${!!sg} aria-controls="search-suggest" aria-autocomplete="list"
+            onInput=${(e) => { setDraft(e.target.value); refreshSuggest(e.target.value, e.target.selectionStart); }}
+            onClick=${(e) => refreshSuggest(e.target.value, e.target.selectionStart)}
+            onBlur=${() => setTimeout(() => setSg(null), 120)}
+            onKeyDown=${onSearchKey} />
+          ${sg && html`<ul class="suggest" id="search-suggest" role="listbox">
+            ${sg.options.map((o, i) => html`<li role="option" aria-selected=${i === sel} class=${i === sel ? 'on' : ''}
+              onMouseDown=${(e) => { e.preventDefault(); accept(o); }}>${o}</li>`)}
+            <li class="suggest-hint" aria-hidden="true">Tab to complete · ↑↓ to choose</li>
+          </ul>`}
+          ${draft !== q && html`<button class="btn small" type="submit">Search</button>`}
+          <button type="button" class=${'icon-btn' + (help ? ' on' : '')} title="Search filters" aria-expanded=${help} onClick=${() => setHelp(!help)}><${Icon} name="circle-help" size=${17} /></button>
+          ${help && html`<${SearchHelp} onClose=${() => setHelp(false)} onPick=${(ex) => {
+            const next = ex.startsWith('sort:') || ex.startsWith('#') ? ex : `${draft.trim()} ${ex}`.trim();
+            setDraft(next);
+            setHelp(false);
+            search(next);
+          }} />`}
+        </form>
+        <div class="seg" role="group" aria-label="Layout">
+          <button class=${mode === 'list' ? 'on' : ''} aria-pressed=${mode === 'list'} onClick=${() => setMode('list')}><${Icon} name="list-todo" size=${15} /> List</button>
+          <button class=${mode === 'board' ? 'on' : ''} aria-pressed=${mode === 'board'} onClick=${() => setMode('board')}><${Icon} name="kanban" size=${15} /> Board</button>
+          <button class=${mode === 'calendar' ? 'on' : ''} aria-pressed=${mode === 'calendar'} onClick=${() => setMode('calendar')}><${Icon} name="calendar-days" size=${15} /> Calendar</button>
+        </div>
+      </div>
+    </header>
+    ${st.views.length ? html`<nav class="view-chips" aria-label="Saved views">
+      ${st.views.map((v) => html`<a key=${v.id} class=${'chip-btn' + (v === view ? ' on' : '')} href=${'#' + ticketsUrl(v.query)} aria-current=${v === view ? 'page' : undefined}>
+        <span dir="auto">${v.name}</span>${v.count !== undefined && html`<span class="count">${v.count}</span>`}</a>`)}
       ${view && html`<span class="view-tools">
         <button class="link-btn" onClick=${renameView}>Rename</button>
         <button class="link-btn" onClick=${removeView}>Remove</button></span>`}
-      <span class="grow"></span>
-      <div class="seg" role="group" aria-label="Layout">
-        <button class=${mode === 'list' ? 'on' : ''} aria-pressed=${mode === 'list'} onClick=${() => setMode('list')}><${Icon} name="list-todo" size=${15} /> List</button>
-        <button class=${mode === 'board' ? 'on' : ''} aria-pressed=${mode === 'board'} onClick=${() => setMode('board')}><${Icon} name="kanban" size=${15} /> Board</button>
-        <button class=${mode === 'calendar' ? 'on' : ''} aria-pressed=${mode === 'calendar'} onClick=${() => setMode('calendar')}><${Icon} name="calendar-days" size=${15} /> Calendar</button>
-      </div>
-    </header>
-    <form class="searchbar" role="search" onSubmit=${(e) => { e.preventDefault(); search(draft); }}>
-      <${Icon} name="search" size=${16} />
-      <input id="search" ref=${searchRef} dir="auto" value=${draft} placeholder="Search, or filter like status:open tag:brands"
-        aria-label="Search tickets" autocomplete="off" spellcheck="false" role="combobox" aria-expanded=${!!sg} aria-controls="search-suggest" aria-autocomplete="list"
-        onInput=${(e) => { setDraft(e.target.value); refreshSuggest(e.target.value, e.target.selectionStart); }}
-        onClick=${(e) => refreshSuggest(e.target.value, e.target.selectionStart)}
-        onBlur=${() => setTimeout(() => setSg(null), 120)}
-        onKeyDown=${onSearchKey} />
-      ${sg && html`<ul class="suggest" id="search-suggest" role="listbox">
-        ${sg.options.map((o, i) => html`<li role="option" aria-selected=${i === sel} class=${i === sel ? 'on' : ''}
-          onMouseDown=${(e) => { e.preventDefault(); accept(o); }}>${o}</li>`)}
-        <li class="suggest-hint" aria-hidden="true">Tab to complete · ↑↓ to choose</li>
-      </ul>`}
-      ${draft !== q && html`<button class="btn small" type="submit">Search</button>`}
-      <button type="button" class=${'icon-btn' + (help ? ' on' : '')} title="Search filters" aria-expanded=${help} onClick=${() => setHelp(!help)}><${Icon} name="circle-help" size=${17} /></button>
-      ${help && html`<${SearchHelp} onClose=${() => setHelp(false)} onPick=${(ex) => {
-        const next = ex.startsWith('sort:') || ex.startsWith('#') ? ex : `${draft.trim()} ${ex}`.trim();
-        setDraft(next);
-        setHelp(false);
-        search(next);
-      }} />`}
-    </form>
+    </nav>` : null}
     <div class="result-line">
       ${!loading && mode !== 'calendar' && html`<span class="muted small">${mode === 'board' ? plural(tickets.length, 'ticket') + ' on the board' : plural(tickets.length, 'ticket')}
         ${mode === 'board' && fetchQ !== q ? ' (the board shows every status)' : ''}
@@ -462,13 +481,18 @@ export function TicketsPage({ route }) {
       ? html`<${Board} tickets=${tickets} setTickets=${(t) => setData(Object.assign(t, { total: tickets.total }))} reload=${reload} q=${q} />`
       : html`<div class="list">
           <${QuickAdd} onAdded=${() => reload()} />
-          ${tickets.length ? tickets.map((t, i) => html`<${TicketRow} key=${t.id} t=${t} selected=${selected.includes(t.number)}
-            selecting=${selectMode || selected.length > 0} cursor=${i === cursor} onSelect=${toggle} />`) : html`
+          ${!rows.length ? html`
             <${Empty} title=${q.trim() && q.trim() !== 'status:open' ? 'No tickets match' : q.trim() ? 'No open tickets' : 'No tickets yet'}>
               <p>${q.trim() && q.trim() !== 'status:open'
                 ? html`Try fewer filters, or <a href=${'#' + ticketsUrl('')}>show every ticket</a>.`
                 : html`Add one above, or press C anywhere to open the full form. Feedback from your website, and tickets Claude makes, show up here too.${q.trim() ? html` Finished tickets are under <a href=${'#' + ticketsUrl('')}>every ticket</a>.` : ''}`}</p>
-            <//>`}
+            <//>` : !grouped ? rows.map(row) : GROUPS.map((g) => {
+            const items = rows.filter((t) => t.status === g);
+            return items.length ? html`<section key=${g} class=${'tgroup' + (g === 'doing' ? ' lit' : '')} aria-label=${groupLabel(g)}>
+              <h2 class="tgroup-head"><${Dial} status=${g} />${groupLabel(g)}<span class="count">${items.length}</span></h2>
+              ${items.map(row)}
+            </section>` : null;
+          })}
         </div>`}
     ${selected.length && mode === 'list' ? html`<${BulkBar} numbers=${selected} tickets=${tickets} onClear=${() => { setSelected([]); setSelectMode(false); }}
       onDone=${() => { setSelected([]); setSelectMode(false); reload(); refreshMilestones(); }} />` : null}

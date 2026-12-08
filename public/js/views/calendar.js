@@ -110,7 +110,7 @@ export function CalendarView({ q, route }) {
         ${!inMonth.length && html`<p class="muted">Nothing due in ${label}.</p>`}
         ${inMonth.map((d) => html`<section key=${d} class=${'agenda-day' + (d === today ? ' today' : '') + (d < today ? ' past' : '')}>
           <h3>${new Date(d + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })}</h3>
-          ${(msByDay[d] || []).map((m) => html`<a class="cal-ms" href=${'#' + ticketsUrl(`milestone:${m.number}`)}><${Icon} name="flag" size=${12} /> ${m.title}</a>`)}
+          ${(msByDay[d] || []).map((m) => html`<a class="cal-ms" dir="auto" href=${'#' + ticketsUrl(`milestone:${m.number}`)}><${Icon} name="flag" size=${12} /> ${m.title}</a>`)}
           ${(byDay[d] || []).map((t) => html`<a class="agenda-row" href=${'#/t/' + t.number} key=${t.number}>
             <${Dial} status=${t.status} /><span class="trow-num">${t.number}</span><${KindIcon} kind=${t.kind} />
             <span class="agenda-title" dir="auto">${t.title}</span><${Avatar} id=${t.assignee_id} size=${20} showEmpty=${false} /></a>`)}
@@ -130,7 +130,7 @@ export function CalendarView({ q, route }) {
             + (new Date(d + 'T12:00').getDay() === 6 ? ' sat' : '');
           return html`<div class=${cls} key=${d} role="gridcell" ...${dropProps(d)}>
             <span class="cal-date">${Number(d.slice(8))}</span>
-            ${(msByDay[d] || []).map((m) => html`<a class="cal-ms" href=${'#' + ticketsUrl(`milestone:${m.number}`)} title="Milestone"><${Icon} name="flag" size=${11} /> ${m.title}</a>`)}
+            ${(msByDay[d] || []).map((m) => html`<a class="cal-ms" dir="auto" href=${'#' + ticketsUrl(`milestone:${m.number}`)} title="Milestone"><${Icon} name="flag" size=${11} /> ${m.title}</a>`)}
             ${items.slice(0, 4).map((t) => html`<${Chip} key=${t.number} t=${t} />`)}
             ${items.length > 4 && html`<a class="cal-more" href=${'#' + ticketsUrl(`${stripStatus(base)} due:${d}`)}>+${items.length - 4} more</a>`}
           </div>`;

@@ -14,7 +14,7 @@ export const MARK_COLORS = [
   { hex: '#ffffff', label: 'White' },
 ];
 const HIGHLIGHT = '#ffd400';
-const FONT = '"Barlow", system-ui, -apple-system, "Segoe UI", sans-serif';
+const FONT = '"Rubik", "Noto Sans Hebrew", system-ui, sans-serif';
 
 const TOOLS = [
   { id: 'select', label: 'Select and move', icon: 'mouse-pointer-2', key: 'v' },
@@ -565,7 +565,7 @@ export function MarkupEditor({ file: initial, onClose, onSaved, onDelete, aside 
               </svg>`}
             ${textEdit && dims && html`
               <input class="markup-text" dir="auto" value=${textEdit.value} placeholder="Type, then Enter"
-                style=${{ left: (textEdit.x / dims.w) * 100 + '%', top: (textEdit.y / dims.h) * 100 + '%', color: textEdit.c || color }}
+                style=${{ left: (textEdit.x / dims.w) * 100 + '%', top: (textEdit.y / dims.h) * 100 + '%', color: textEdit.c || color, background: haloOf(textEdit.c || color) }}
                 ref=${(el) => { if (el && document.activeElement !== el) setTimeout(() => el.focus(), 0); }}
                 onInput=${(e) => setText({ ...textRef.current, value: e.target.value })}
                 onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); commitText(); } }}

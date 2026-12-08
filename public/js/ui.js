@@ -18,14 +18,6 @@ export function Icon({ name, size = 16, class: cls = '', title }) {
     dangerouslySetInnerHTML=${{ __html: (title ? `<title>${title}</title>` : '') + (ICONS[name] || '') }}></svg>`;
 }
 
-export function Logo({ size = 26 }) {
-  return html`<svg class="logo" width=${size} height=${size} viewBox="0 0 32 32" aria-hidden="true">
-    <circle cx="16" cy="16" r="13" fill="var(--sheet)" stroke="currentColor" stroke-width="1.8" />
-    <path d="M16 16V7.2A8.8 8.8 0 1 1 7.2 16Z" fill="var(--lume-deep)" stroke="currentColor" stroke-width="1.2" />
-    <path d="M16 1.5v3M16 27.5v3M1.5 16h3M27.5 16h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
-  </svg>`;
-}
-
 export function Avatar({ id, size = 22, showEmpty = true }) {
   const m = member(id);
   if (!m) {
@@ -39,7 +31,7 @@ export function Avatar({ id, size = 22, showEmpty = true }) {
 
 // Entries with no person behind them come from the GitHub integration.
 export const nameOf = (id) => (id === null || id === undefined ? 'GitHub' : me() && id === me().id ? 'You' : firstName(id));
-// "You (via Claude)" for work done through a connected app.
+// "You (via Claude)" for work done through a connected app (timeline lines; comments show a tag instead).
 export const byline = (id, via) => (via ? `${nameOf(id)} (via ${via})` : nameOf(id));
 
 // Status glyph: a little dial that fills as work moves along.
@@ -51,13 +43,14 @@ export function Dial({ status, size = 16 }) {
       body = html`<circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.4 2.1" />`;
       break;
     case 'doing':
-      body = html`${ring}<path d="M8 8V3.4A4.6 4.6 0 0 1 8 12.6Z" fill="var(--lume-deep)" stroke="currentColor" stroke-width=".8" />`;
+      // Lume ring and half on dark; ink ring on light so it still shows on white.
+      body = html`<circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--doing-ring)" stroke-width="1.5" /><path d="M8 8V3.4A4.6 4.6 0 0 1 8 12.6Z" fill="var(--lume)" stroke="var(--doing-ring)" stroke-width=".8" />`;
       break;
     case 'review':
-      body = html`${ring}<path d="M8 8V3.4A4.6 4.6 0 1 1 3.4 8Z" fill="var(--lume-deep)" stroke="currentColor" stroke-width=".8" />`;
+      body = html`${ring}<path d="M8 8V3.4A4.6 4.6 0 1 1 3.4 8Z" fill="currentColor" stroke="currentColor" stroke-width=".8" />`;
       break;
     case 'done':
-      body = html`<circle cx="8" cy="8" r="7" fill="currentColor" /><path d="M4.9 8.3l2.1 2.1 4.2-4.5" fill="none" stroke="var(--sheet)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />`;
+      body = html`<circle cx="8" cy="8" r="7" fill="currentColor" /><path d="M4.9 8.3l2.1 2.1 4.2-4.5" fill="none" stroke="var(--panel)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />`;
       break;
     case 'wontdo':
       body = html`${ring}<path d="M3.9 12.1 12.1 3.9" stroke="currentColor" stroke-width="1.5" />`;
@@ -162,7 +155,7 @@ export function Modal({ title, onClose, children, size = '' }) {
   }, [onClose]);
   return html`<div class="modal-back" onMouseDown=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <div class=${'modal ' + size} role="dialog" aria-modal="true" aria-label=${title}>
-      <header class="modal-head"><h2>${title}</h2>
+      <header class="modal-head"><h2 dir="auto">${title}</h2>
         <button class="icon-btn" onClick=${onClose} aria-label="Close"><${Icon} name="x" /></button></header>
       <div class="modal-body">${children}</div>
     </div>
@@ -278,12 +271,12 @@ export function FileThumb({ file, onOpen, notes = false, onRemove }) {
     return html`<figure class="thumb video">
       <video src=${fileUrl(file, 'raw')} controls preload="metadata" playsinline></video>
       ${onRemove && html`<button type="button" class="thumb-x icon-btn" title="Remove" onClick=${() => onRemove(file)}><${Icon} name="x" size=${14} /></button>`}
-      <figcaption><span class="file-name" title=${file.name}>${file.name}</span></figcaption>
+      <figcaption><span class="file-name" dir="auto" title=${file.name}>${file.name}</span></figcaption>
     </figure>`;
   }
   if (!isImg) {
     return html`<span class="thumb file"><a class="file-chip" href=${fileUrl(file, 'raw')} target="_blank" rel="noopener">
-      <${Icon} name=${/pdf/.test(file.content_type) ? 'file-text' : 'paperclip'} size=${14} /><span class="file-name">${file.name}</span><span class="muted">${bytes(file.size)}</span></a>
+      <${Icon} name=${/pdf/.test(file.content_type) ? 'file-text' : 'paperclip'} size=${14} /><span class="file-name" dir="auto">${file.name}</span><span class="muted">${bytes(file.size)}</span></a>
       <a class="icon-btn" href=${fileUrl(file, 'download')} title="Download" download><${Icon} name="download" size=${14} /></a>
       ${onRemove && html`<button type="button" class="icon-btn" title="Remove" onClick=${() => onRemove(file)}><${Icon} name="x" size=${14} /></button>`}</span>`;
   }
@@ -296,7 +289,7 @@ export function FileThumb({ file, onOpen, notes = false, onRemove }) {
     </button>
     ${onRemove && html`<button type="button" class="thumb-x icon-btn" title="Remove" onClick=${() => onRemove(file)}><${Icon} name="x" size=${14} /></button>`}
     <figcaption>
-      <span class="file-name" title=${file.name}>${file.name}</span>
+      <span class="file-name" dir="auto" title=${file.name}>${file.name}</span>
       ${pins.length ? html`<span class="count-chip" title="Pinned notes">${plural(pins.length, 'note')}</span>` : null}
     </figcaption>
     ${notes && pins.length ? html`<ol class="pin-list">
@@ -402,7 +395,8 @@ function CommentItem({ c, files, onChanged, onOpenFile }) {
     <${Avatar} id=${c.user_id} size=${28} />
     <div class="comment-main">
       <header class="comment-head">
-        <strong>${byline(c.user_id, c.via)}</strong>
+        <strong>${nameOf(c.user_id)}</strong>
+        ${c.via && html`<span class="tag">via ${c.via}</span>`}
         <${Time} iso=${c.created_at} />
         ${c.edited_at && html`<span class="muted small" title=${fullDate(c.edited_at)}>edited</span>`}
         ${mine && !editing && html`<span class="comment-tools">
@@ -578,7 +572,7 @@ export function MentionArea({ value, onValue, onKeyDown, class: cls = '', inputR
     ${sug && html`<ul class="mention-menu" role="listbox">
       ${sug.items.map((u, i) => html`<li key=${u.id} role="option" aria-selected=${i === sug.index}
         class=${i === sug.index ? 'on' : ''} onMouseDown=${(e) => { e.preventDefault(); pick(u); }}>
-        <${Avatar} id=${u.id} size=${20} /><span>${u.name}</span><span class="muted small">@${mentionHandle(u)}</span></li>`)}
+        <${Avatar} id=${u.id} size=${20} /><span dir="auto">${u.name}</span><span class="muted small">@${mentionHandle(u)}</span></li>`)}
     </ul>`}
   </div>`;
 }
