@@ -100,6 +100,9 @@ export function benchHeadline(tickets, now = new Date()) {
   return { title: `${THINGS[doing] || doing + ' things'} on the bench`, sub };
 }
 
+// True when the first letter is Hebrew or Arabic (digits, bullets and spaces before it don't count).
+export const startsRtl = (text) => /^[^A-Za-z\u0590-\u08FF]*[\u0590-\u08FF]/.test(text);
+
 export function bytes(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;

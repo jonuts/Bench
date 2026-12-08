@@ -419,8 +419,9 @@ export function TicketsPage({ route }) {
   };
 
   const tickets = data || [];
-  // No counts in calendar mode: it loads its own tickets, by month.
-  const head = mode !== 'calendar' && data ? benchHeadline(tickets) : { title: 'Tickets' };
+  // Counts only on the default search: under any other filter they would describe the results,
+  // not the workspace. None in calendar mode either: it loads its own tickets, by month.
+  const head = mode !== 'calendar' && data && q.trim() === 'status:open' ? benchHeadline(tickets) : { title: 'Tickets' };
   const row = (t) => html`<${TicketRow} key=${t.id} t=${t} selected=${selected.includes(t.number)}
     selecting=${selectMode || selected.length > 0} cursor=${rows[cursor] === t} onSelect=${toggle} />`;
   return html`<div class=${'page tickets-page mode-' + mode}>
