@@ -11,6 +11,7 @@
     "reset-link": "node scripts/reset-link.mjs",
     "test:format": "node scripts/format-test.mjs",
     "test:smoke": "node scripts/smoke-test.mjs",
+    "smoke:prod": "node scripts/prod-smoke.mjs",
     "test:mcp": "node scripts/mcp-test.mjs",
     "test:auth": "node scripts/auth-test.mjs",
     "test:widget": "node scripts/widget-test.mjs",
