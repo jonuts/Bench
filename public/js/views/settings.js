@@ -12,18 +12,6 @@ function Section({ id, title, lead, children }) {
   return html`<section class="settings-section" id=${'set-' + id}><h2>${title}</h2>${lead && html`<p class="muted small">${lead}</p>`}${children}</section>`;
 }
 
-// ---------- appearance ----------
-
-const THEMES = [['', 'Match device'], ['light', 'Light'], ['dark', 'Dark']];
-
-function Appearance() {
-  const [theme, setTheme] = useState(pref('theme', ''));
-  const pick = (t) => { setTheme(t); setPref('theme', t || null); window.applyTheme(t); }; // applyTheme: inline script in index.html
-  return html`<div class="seg" role="group" aria-label="Appearance">
-    ${THEMES.map(([v, l]) => html`<button class=${theme === v ? 'on' : ''} aria-pressed=${theme === v} onClick=${() => pick(v)}>${l}</button>`)}
-  </div>`;
-}
-
 // ---------- notifications ----------
 
 const urlB64 = (s) => {
@@ -615,7 +603,7 @@ export function SettingsPage({ route }) {
     if (confirm(`Remove ${m.name} from ${s.workspace_name}? Their tickets and comments stay.`)) run(() => del(`/members/${m.id}`), 'Removed');
   }}>Remove</button>`;
   // Same order and conditions as the sections below.
-  const nav = [['workspace', 'Workspace'], ['people', 'People'], ['account', 'Your account'], ['appearance', 'Appearance'],
+  const nav = [['workspace', 'Workspace'], ['people', 'People'], ['account', 'Your account'],
     ['notifications', 'Notifications'], ['templates', 'Ticket templates'], ['feedback', 'Feedback button'], ['claude', 'Claude and other apps'],
     ['github', 'GitHub'], ['webhooks', 'Webhooks'], ['api', 'API tokens'], ['import', 'Import'], ['bookmarklet', 'Send pages to Bench'],
     ['keyboard', 'Keyboard'], ['backup', 'Backup'], user.role === 'owner' && ['delete', 'Delete workspace'], st.session.is_admin && ['errors', 'Errors']].filter(Boolean);
@@ -720,9 +708,7 @@ export function SettingsPage({ route }) {
       <${DeleteAccount} />
     <//>
 
-    <${Section} id="appearance" title="Appearance" lead="Saved on this device.">
-      <${Appearance} />
-    <//>
+    
 
     <${Section} id="notifications" title="Notifications" lead="Your Inbox always collects mentions, assignments, and replies on tickets you opened or own. Choose what also reaches your phone or email.">
       <${Notifications} />

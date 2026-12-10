@@ -5,7 +5,7 @@ import { html, useEffect } from 'preact';
 import { get } from '../api.js';
 import { dueInfo, plural, shortDate } from '../format.js';
 import { pref, setPref, ticketHref, useRoute, useStore, workspace } from '../store.js';
-import { Dial, Empty, ErrorNote, Icon, KindIcon, Loading, Priority, repeatLabel, useAsync } from '../ui.js';
+import { Dial, Empty, ErrorNote, ForYouSwitch, Icon, KindIcon, Loading, Priority, repeatLabel, useAsync } from '../ui.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -59,6 +59,7 @@ export function MyWorkPage() {
   const many = data.workspaces.length > 1;
   const groups = BUCKETS.map(([id, label]) => ({ id, label, items: data.tickets.filter((t) => bucket(t.due_date) === id) })).filter((g) => g.items.length);
   return html`<div class="page mywork-page">
+    <${ForYouSwitch} at="me" />
     <header class="page-head"><div class="lede"><h1>My work</h1>
       <p class="lede-sub">${plural(data.tickets.length, 'open ticket')} assigned to you${many ? `, in ${plural(new Set(data.tickets.map((t) => t.workspace_id)).size, 'workspace')}` : ''}</p></div></header>
     ${showWelcome && html`<${GettingStarted} onClose=${() => { setPref('welcomeHidden', [...(pref('welcomeHidden') || []), wsId]); history.replaceState(null, '', '#/me'); dispatchEvent(new HashChangeEvent('hashchange')); }} />`}

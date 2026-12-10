@@ -4,19 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy policy · Bench</title>
-<meta name="theme-color" data-mode="dark" media="(prefers-color-scheme: dark)" content="#101C36">
-<meta name="theme-color" data-mode="light" media="(prefers-color-scheme: light)" content="#EEF1F8">
-<script>
-// Appearance (Settings, saved as bench:theme): applied before first paint. Forcing a mode points both theme-color metas at it.
-function applyTheme(t) {
-  if (t !== 'light' && t !== 'dark') t = '';
-  if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
-  document.querySelectorAll('meta[name=theme-color]').forEach(function (m) {
-    m.media = !t ? '(prefers-color-scheme: ' + m.dataset.mode + ')' : m.dataset.mode === t ? 'all' : 'not all';
-  });
-}
-try { applyTheme(JSON.parse(localStorage.getItem('bench:theme'))); } catch (e) {}
-</script>
+<meta name="theme-color" content="#101C36">
+<meta name="color-scheme" content="dark">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

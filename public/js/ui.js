@@ -9,7 +9,7 @@ import {
 import { ICONS } from './icons.js';
 import { renderMarkdown } from './markdown.js';
 import { MarkupEditor, Overlay, pinsOf } from './markup.js';
-import { firstName, getState, me, member, people } from './store.js';
+import { firstName, getState, me, member, people, useStore } from './store.js';
 
 export function Icon({ name, size = 16, class: cls = '', title }) {
   return html`<svg class=${'icon ' + cls} width=${size} height=${size} viewBox="0 0 24 24" fill="none"
@@ -158,6 +158,30 @@ export function Modal({ title, onClose, children, size = '' }) {
       <header class="modal-head"><h2 dir="auto">${title}</h2>
         <button class="icon-btn" onClick=${onClose} aria-label="Close"><${Icon} name="x" /></button></header>
       <div class="modal-body">${children}</div>
+    </div>
+  </div>`;
+}
+
+// Phones: My work and Inbox are one place, "For you", with a switch between them.
+export function ForYouSwitch({ at }) {
+  const st = useStore();
+  return html`<nav class="foryou-switch" aria-label="For you">
+    <a class=${at === 'inbox' ? 'on' : ''} href="#/inbox" aria-current=${at === 'inbox' ? 'page' : undefined}>Needs you${st.pulse.inbox ? html` <span class="badge">${st.pulse.inbox}</span>` : null}</a>
+    <a class=${at === 'me' ? 'on' : ''} href="#/me" aria-current=${at === 'me' ? 'page' : undefined}>My tickets</a>
+  </nav>`;
+}
+
+// Phones: a panel that slides up from the bottom, for picking one thing (status, and so on).
+export function Sheet({ title, onClose, children }) {
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') onClose(); };
+    addEventListener('keydown', k);
+    return () => removeEventListener('keydown', k);
+  }, [onClose]);
+  return html`<div class="sheet-back" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div class="sheet" role="dialog" aria-modal="true" aria-label=${title}>
+      <header class="sheet-head"><h2>${title}</h2><button class="btn ghost" onClick=${onClose}>Done</button></header>
+      ${children}
     </div>
   </div>`;
 }

@@ -1,4 +1,4 @@
-/* Bench — Lume: deep navy with a pale yellow accent, in dark and light.
+/* Bench — Lume: deep navy with a pale yellow accent. Dark only (BEN-74).
    Yellow (--lume) means "in progress or needs you now", never decoration.
    States are carried by shape and lightness, so nothing relies on red vs green. Type: Rubik. */
 
@@ -38,49 +38,6 @@
   --r: 8px;
   --r-chip: 4px;
 }
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    color-scheme: light;
-    --ground: #EEF1F8;
-    --panel: #FFFFFF;
-    --panel-lit: #FBF4C9;
-    --line: #C5CDE0;
-    --line-lit: #9D8824;
-    --ink: #101C36;
-    --ink-soft: #4A5777;
-    --lume: #F3E38B;
-    --on-lume: #101C36;
-    --strong: #101C36;
-    --on-strong: #FFFFFF;
-    --primary: #101C36;
-    --on-primary: #FFFFFF;
-    --link-hover: #1B3A8F;
-    --focus: #101C36;
-    --doing-ring: #101C36;
-    --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%234A5777' stroke-width='1.5'/%3E%3C/svg%3E");
-  }
-}
-:root[data-theme="light"] {
-  color-scheme: light;
-  --ground: #EEF1F8;
-  --panel: #FFFFFF;
-  --panel-lit: #FBF4C9;
-  --line: #C5CDE0;
-  --line-lit: #9D8824;
-  --ink: #101C36;
-  --ink-soft: #4A5777;
-  --lume: #F3E38B;
-  --on-lume: #101C36;
-  --strong: #101C36;
-  --on-strong: #FFFFFF;
-  --primary: #101C36;
-  --on-primary: #FFFFFF;
-  --link-hover: #1B3A8F;
-  --focus: #101C36;
-  --doing-ring: #101C36;
-  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%234A5777' stroke-width='1.5'/%3E%3C/svg%3E");
-}
-
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
@@ -193,7 +150,63 @@ textarea { resize: vertical; line-height: 1.5; }
   display: inline-block; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; margin-left: auto;
   background: var(--lume); color: var(--on-lume); box-shadow: inset 0 0 0 1px var(--line-lit); font: 700 11px/19px var(--sans); text-align: center;
 }
-.bottombar { display: none; }
+/* Phone-only pieces (shown under 900px). */
+.menu-btn, .phone-brand, .fab, .foryou-switch, .status-pill { display: none; }
+.app:has(.bulk-bar) .fab { display: none !important; }
+.status-pill {
+  align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 12px; border: 1px solid var(--line); border-radius: 20px;
+  background: var(--panel); color: var(--ink); font: 600 15px var(--sans); cursor: pointer;
+}
+.status-pill .dial { color: inherit; }
+
+/* Side menu (phones) */
+.drawer-back { position: fixed; inset: 0; z-index: 90; background: var(--scrim); animation: fade .15s ease-out; }
+.drawer {
+  position: absolute; left: 0; top: 0; bottom: 0; width: min(320px, 84vw); display: flex; flex-direction: column; overflow-y: auto;
+  padding: calc(10px + env(safe-area-inset-top)) 0 calc(12px + env(safe-area-inset-bottom)); background: var(--ground);
+  border-right: 1px solid var(--line); animation: slide-in .2s ease-out;
+}
+.drawer-ws {
+  display: flex; align-items: center; gap: 12px; margin: 0 14px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--panel); color: var(--ink); text-align: left; font-family: var(--sans); cursor: pointer;
+}
+.drawer-ws-mark { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--lume); color: var(--on-lume); font-weight: 700; }
+.drawer-ws-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.drawer-ws-text strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer-ws-text span { font-size: 13px; color: var(--ink-soft); }
+.drawer-wslist { display: flex; flex-direction: column; margin: -4px 14px 12px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; }
+.drawer-wslist button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border: 0; border-radius: var(--r); background: none; color: var(--ink); font: 400 16px var(--sans); text-align: left; cursor: pointer; }
+.drawer-list, .drawer-foot { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; }
+.drawer-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); margin-inline: 8px; padding-inline: 0; }
+.drawer-item {
+  display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 0 14px; border: 0; border-radius: 12px; background: none;
+  color: var(--ink); font: 400 17px var(--sans); text-decoration: none; text-align: left; cursor: pointer;
+}
+.drawer-item:hover { color: var(--ink); background: var(--hover); }
+.drawer-item.on { background: var(--panel); font-weight: 600; }
+.drawer-item.on .icon { color: var(--lume); }
+html.drawer-open { overflow: hidden; }
+
+/* Bottom sheet (phones) */
+.sheet-back { position: fixed; inset: 0; z-index: 95; display: flex; align-items: flex-end; background: var(--scrim); animation: fade .15s ease-out; }
+.sheet {
+  width: 100%; max-height: 85vh; overflow-y: auto; padding: 8px 0 calc(12px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0;
+  background: var(--ground); border-top: 1px solid var(--line); animation: slide-up .2s ease-out;
+}
+.sheet::before { content: ""; display: block; width: 40px; height: 5px; margin: 0 auto 6px; border-radius: 3px; background: var(--line); }
+.sheet-head { display: flex; align-items: center; padding: 0 8px 6px 20px; }
+.sheet-head h2 { flex: 1; font: 600 18px var(--sans); margin: 0; }
+.sheet-list { display: flex; flex-direction: column; }
+.sheet-list button {
+  display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 0 20px; border: 0; border-top: 1px solid var(--line);
+  background: none; color: var(--ink); font: 400 17px var(--sans); text-align: left; cursor: pointer;
+}
+.sheet-list button.on { background: var(--panel); }
+.sheet-list button .icon { color: var(--lume); }
+.sheet-text { flex: 1; display: flex; flex-direction: column; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes slide-in { from { transform: translateX(-100%); } }
+@keyframes slide-up { from { transform: translateY(100%); } }
 .menu a.nav-item { display: flex; padding: 8px 10px; border-radius: var(--r); color: var(--ink); }
 .menu a.nav-item:hover { background: var(--hover); }
 .menu a.nav-item.on { box-shadow: inset 3px 0 0 var(--focus); }
@@ -1031,32 +1044,46 @@ a.chip-btn { text-decoration: none; }
   .srow .trow-time { display: none; }
 }
 @media (max-width: 900px) {
-  /* Height of the bottom bar, so things pinned to the bottom sit above it. */
-  :root { --bar: calc(49px + env(safe-area-inset-bottom)); }
-  .topbar { position: sticky; top: 0; z-index: 30; flex-wrap: nowrap; gap: 4px; padding: 8px 10px 8px 14px; padding-top: calc(8px + env(safe-area-inset-top)); }
-  .topbar .ws-switch { flex: 1; }
-  .ws-switch > .brand { min-height: 44px; }
-  .topnav, .topbar-feedback, .new-btn span { display: none; }
-  .topbar .new-btn { width: 44px; height: 44px; padding: 0; border-radius: 12px; }
-  .bottombar {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-    padding: 0 4px env(safe-area-inset-bottom); background: var(--ground); border-top: 1px solid var(--line);
+  /* Phones (BEN-74): no bottom bar. A menu button opens the side menu; New ticket floats bottom right. */
+  :root { --fab: calc(88px + env(safe-area-inset-bottom)); }
+  .topbar { position: sticky; top: 0; z-index: 30; flex-wrap: nowrap; gap: 2px; padding: 4px 6px 4px 4px; padding-top: calc(4px + env(safe-area-inset-top)); border-bottom: 0; }
+  .topbar > .ws-switch, .topnav, .topbar-feedback, .topbar .new-btn { display: none; }
+  .menu-btn { display: grid; }
+  .phone-brand {
+    display: flex; flex: 1; min-width: 0; align-items: center; gap: 6px; height: 44px; padding: 0 4px; border: 0; background: none;
+    color: var(--ink); font: 600 17px var(--sans); text-align: left; cursor: pointer;
   }
-  .bottombar > .nav-item, .bottombar-more > .nav-item {
-    justify-content: center; width: 100%; min-height: 48px; padding: 0 4px; border: 0; background: none; font: 400 14px var(--sans); cursor: pointer;
+  .phone-brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fab {
+    position: fixed; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 25; display: flex; align-items: center; gap: 8px;
+    height: 56px; padding: 0 22px 0 18px; border-radius: 28px; background: var(--lume); color: var(--on-lume); font: 600 16px var(--sans);
+    text-decoration: none; box-shadow: 0 8px 24px color-mix(in srgb, #000 45%, transparent);
   }
-  .bottombar > .nav-item.on, .bottombar-more > .nav-item.on { font-weight: 600; box-shadow: inset 0 3px 0 var(--focus); }
-  .bottombar-more { position: relative; }
-  .bottombar .menu.up { left: auto; right: 0; }
-  .main { padding-bottom: var(--bar); }
-  .bulk-bar { bottom: calc(12px + var(--bar)); }
-  .form-actions.sticky { bottom: var(--bar); }
-  .toasts { bottom: calc(18px + var(--bar)); }
-  /* While typing on a touch screen the bar is hidden (it would sit on top of the keyboard), and nothing makes room for it. */
+  .fab:hover { color: var(--on-lume); }
+  .main { padding-bottom: var(--fab); }
+  .bulk-bar { bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .form-actions.sticky { bottom: 0; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .toasts { bottom: calc(18px + var(--fab)); }
   @media (hover: none) {
-    .typing { --bar: 0px; }
-    .typing .bottombar { display: none; }
+    .typing .fab { display: none; }
   }
+  /* For you: Needs you (inbox) and My tickets (my work) side by side. */
+  .foryou-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; margin: 0 0 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+  .foryou-switch a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 9px; color: var(--ink); text-decoration: none; font-weight: 500; }
+  .foryou-switch a.on { background: var(--strong); color: var(--on-strong); font-weight: 600; }
+  .foryou-switch a.on .badge { box-shadow: none; }
+  .mywork-page .page-lead, .inbox-page .lede-sub { display: none; }
+  /* Tickets: search, then one row of saved views that scrolls sideways; the layout switch shows icons only. */
+  .tickets-head .find-label, .seg-label { display: none; }
+  .tickets-head .head-tools { flex-wrap: nowrap; gap: 8px; }
+  .tickets-head .head-tools .searchbar { flex: 1 1 auto; min-width: 0; width: auto; }
+  .view-chips { flex-wrap: nowrap; overflow-x: auto; margin: 0 -14px 10px; padding: 0 14px; scrollbar-width: none; }
+  .view-chips::-webkit-scrollbar { display: none; }
+  .view-chips > * { flex: none; }
+  .view-chips .view-tools { display: flex; align-items: center; gap: 10px; padding-left: 6px; }
+  /* Ticket: status is one pill that opens a sheet. */
+  .steps-row .steps, .steps-row > .tag { display: none; }
+  .status-pill { display: inline-flex; }
   .page { padding: 16px 14px 64px; }
   /* One column: the details panel drops in after the description, before subtasks and the discussion. */
   /* The spec's side panel drops in after the spec text, before its tickets and the discussion. */
@@ -1121,7 +1148,7 @@ a.chip-btn { text-decoration: none; }
   .cal-wrap { grid-template-columns: minmax(0, 1fr); }
   .shortcut-sheet { grid-template-columns: 1fr; }
   .link-group { grid-template-columns: 1fr; gap: 0; }
-  .bulk-bar { bottom: calc(8px + var(--bar)); }
+  .bulk-bar { bottom: calc(8px + env(safe-area-inset-bottom)); }
   .bulk-bar select { max-width: 120px; }
   .key-hint { display: none; }
   /* Keep 360px screens from scrolling sideways. */

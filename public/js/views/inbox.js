@@ -5,7 +5,7 @@ import { html, useEffect, useState } from 'preact';
 import { get, post } from '../api.js';
 import { dayLabel, forYou } from '../format.js';
 import { go, setState, switchWorkspace, useStore, workspace } from '../store.js';
-import { Avatar, Empty, ErrorNote, Icon, Loading, Time, toast } from '../ui.js';
+import { Avatar, Empty, ErrorNote, ForYouSwitch, Icon, Loading, Time, toast } from '../ui.js';
 
 const KIND = {
   mention: { icon: 'at-sign', text: 'mentioned you on' },
@@ -77,6 +77,7 @@ export function InboxPage() {
   }
 
   return html`<div class="page inbox-page">
+    <${ForYouSwitch} at="inbox" />
     <header class="page-head">
       <div class="lede">
         <h1>${forYou(st.pulse.inbox)}</h1>
