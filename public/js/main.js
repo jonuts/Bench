@@ -1,6 +1,6 @@
-// Bench: app shell, top bar (bottom bar on phones), routing and global shortcuts.
+// Bench: app shell, top bar (a menu button and side menu on phones), routing and global shortcuts.
 
-import { html, render, useEffect, useState } from 'preact';
+import { html, render, useCallback, useEffect, useState } from 'preact';
 import { post, setUnauthorizedHandler } from './api.js';
 import './errors.js';
 import { syncAppPush } from './native.js';
@@ -30,7 +30,7 @@ function NavLink({ href, label, active, badge }) {
   </a>`;
 }
 
-// Sections that sit in the top bar on wide screens and under "More" on phones.
+// Sections after the main three in the top bar on wide screens.
 const MORE = [['specs', 'Specs'], ['demos', 'Demos'], ['screens', 'Screens'], ['milestones', 'Milestones'], ['activity', 'Activity'], ['settings', 'Settings']];
 
 function NewWorkspace({ onClose }) {
@@ -72,8 +72,8 @@ function WorkspaceSwitcher() {
   useEffect(() => {
     if (!open) return undefined;
     const close = (e) => { if (!e.target.closest('.ws-switch')) setOpen(false); };
-    document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
   }, [open]);
   return html`<div class="ws-switch">
     <button class="brand" onClick=${() => setOpen(!open)} aria-expanded=${open} aria-haspopup="menu" title="Switch workspace">
@@ -91,6 +91,58 @@ function WorkspaceSwitcher() {
       <div class="menu-sep"></div>
       <button role="menuitem" onClick=${() => { setOpen(false); setState({ newWorkspace: true }); }}><span class="ws-check"><${Icon} name="plus" size=${14} /></span>New workspace</button>
     </div>`}
+  </div>`;
+}
+
+// Phones: sections live in a side menu instead of a bottom bar (BEN-74).
+const DRAWER = [
+  ['foryou', 'For you', 'user'], ['tickets', 'Tickets', 'list-todo'], ['board', 'Board', 'kanban'], ['specs', 'Specs', 'file-text'],
+  ['milestones', 'Milestones', 'flag'], ['demos', 'Demos', 'app-window'], ['screens', 'Screens', 'image'], ['activity', 'Activity', 'activity'],
+];
+
+function Drawer({ route, onClose }) {
+  const st = useStore();
+  const [wsOpen, setWsOpen] = useState(false);
+  const current = st.session.workspace;
+  const list = st.session.workspaces || [];
+  const unread = (id) => (st.pulse.workspaces || []).find((w) => w.id === id)?.unread || 0;
+  const section = route.parts[0];
+  const board = section === 'tickets' && route.query.get('mode') === 'board';
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') onClose(); };
+    addEventListener('keydown', k);
+    document.documentElement.classList.add('drawer-open');
+    return () => { removeEventListener('keydown', k); document.documentElement.classList.remove('drawer-open'); };
+  }, [onClose]);
+  const href = (s) => s === 'foryou' ? (st.pulse.inbox ? '#/inbox' : '#/me') : s === 'tickets' ? '#' + ticketsUrl('status:open')
+    : s === 'board' ? '#' + ticketsUrl('status:open', { mode: 'board' }) : '#/' + s;
+  const on = (s) => s === 'foryou' ? section === 'me' || section === 'inbox' : s === 'tickets' ? (section === 'tickets' && !board) || section === 't' || section === 'new'
+    : s === 'board' ? board : section === s;
+  const badge = (s) => s === 'foryou' ? st.pulse.inbox : s === 'activity' ? st.pulse.unread : 0;
+  const item = ([s, label, icon]) => html`<a key=${s} class=${'drawer-item' + (on(s) ? ' on' : '')} href=${href(s)} aria-current=${on(s) ? 'page' : undefined} onClick=${onClose}>
+    <${Icon} name=${icon} size=${22} /><span class="nav-label">${label}</span>${badge(s) ? html`<span class="badge">${badge(s)}</span>` : null}</a>`;
+  return html`<div class="drawer-back" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <nav class="drawer" aria-label="Main">
+      <button class="drawer-ws" aria-expanded=${wsOpen} onClick=${() => setWsOpen(!wsOpen)}>
+        <span class="drawer-ws-mark" aria-hidden="true">${(current?.name || 'B').trim().charAt(0).toUpperCase()}</span>
+        <span class="drawer-ws-text"><strong dir="auto">${current?.name}</strong><span>${list.length > 1 ? 'Switch workspace' : 'Workspace'}</span></span>
+        <${Icon} name="chevron-down" size=${18} class="ws-chevron" />
+      </button>
+      ${wsOpen && html`<div class="drawer-wslist" role="menu">
+        ${list.map((w) => html`<button role="menuitemradio" aria-checked=${w.id === current?.id} key=${w.id}
+          onClick=${() => { onClose(); if (w.id !== current?.id) switchWorkspace(w.id); }}>
+          <span class="ws-check">${w.id === current?.id ? html`<${Icon} name="check" size=${16} />` : null}</span>
+          <span class="nav-label" dir="auto">${w.name}</span>
+          ${unread(w.id) && w.id !== current?.id ? html`<span class="badge">${unread(w.id)}</span>` : null}
+        </button>`)}
+        <button role="menuitem" onClick=${() => { onClose(); setState({ newWorkspace: true }); }}><span class="ws-check"><${Icon} name="plus" size=${16} /></span>New workspace</button>
+      </div>`}
+      <div class="drawer-list">${DRAWER.map(item)}</div>
+      <div class="drawer-foot">
+        ${item(['settings', 'Settings', 'settings'])}
+        ${st.session.feedback_enabled && html`<button class="drawer-item" onClick=${() => { onClose(); setState({ feedback: true }); }}><${Icon} name="circle-help" size=${22} /><span class="nav-label">Send feedback</span></button>`}
+      </div>
+    </nav>
   </div>`;
 }
 
@@ -126,14 +178,19 @@ function Shell({ route }) {
   const known = wantWs && (st.session.workspaces || []).some((w) => w.id === wantWs);
   const switching = known && wantWs !== st.session.workspace?.id;
   useEffect(() => { if (switching) switchWorkspace(wantWs, { stay: true }); }, [switching, wantWs]);
+  // On phones the keyboard pushes fixed buttons (New ticket) up over what you are typing: hide them while a field has focus.
   useEffect(() => {
-    if (!menu) return undefined;
-    const close = (e) => { if (!e.target.closest('.bottombar-more')) setMenu(false); };
-    document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
-  }, [menu]);
+    const typing = (el) => el && el.matches && el.matches('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), textarea, select, [contenteditable]');
+    const sync = () => document.documentElement.classList.toggle('typing', typing(document.activeElement));
+    const later = () => setTimeout(sync, 0);
+    addEventListener('focusin', sync);
+    addEventListener('focusout', later);
+    return () => { removeEventListener('focusin', sync); removeEventListener('focusout', later); };
+  }, []);
   const wide = route.parts[0] === 'demos' && route.parts[1];
   const section = route.parts[0];
+  const closeMenu = useCallback(() => setMenu(false), []);
+  const fab = ['me', 'inbox', 'tickets', 'activity', 'milestones'].includes(section);
   const more = () => MORE.map(([s, label]) => html`<${NavLink} key=${s} href=${'#/' + s} label=${label} active=${section === s} badge=${s === 'activity' ? st.pulse.unread : 0} />`);
   const main = () => [
     html`<${NavLink} key="me" href="#/me" label="My work" active=${section === 'me'} />`,
@@ -143,6 +200,8 @@ function Shell({ route }) {
   const feedback = st.session.feedback_enabled && html`<button class="icon-btn topbar-feedback" title="Send feedback" aria-label="Send feedback" onClick=${() => setState({ feedback: true })}><${Icon} name="circle-help" size=${19} /></button>`;
   return html`<div class=${'app' + (wide ? ' wide' : '')}>
     <header class="topbar">
+      <button class="icon-btn menu-btn" aria-label="Menu" aria-expanded=${menu} onClick=${() => setMenu(true)}><${Icon} name="menu" size=${22} /></button>
+      <button class="phone-brand" onClick=${() => setMenu(true)}><span dir="auto">${st.session.workspace?.name}</span><${Icon} name="chevron-down" size=${16} class="ws-chevron" /></button>
       <${WorkspaceSwitcher} />
       <nav class="topnav" aria-label="Main">${main()}${more()}</nav>
       <button class="icon-btn" title="Command menu (Ctrl/⌘ K)" aria-label="Search and commands" onClick=${() => setState({ palette: true })}><${Icon} name="search" size=${19} /></button>
@@ -150,13 +209,8 @@ function Shell({ route }) {
       <a class="btn primary new-btn" href="#/new" title="New ticket (C)" aria-label="New ticket"><${Icon} name="plus" /><span>New ticket</span></a>
     </header>
     <main class="main" id="main">${switching ? html`<div class="page"><${Loading} label="Switching workspace…" /></div>` : html`<${Boundary} key=${route.path} signedIn><${Page} route=${route} /><//>`}</main>
-    <nav class="bottombar" aria-label="Main (phone)">${main()}
-      <div class="bottombar-more">
-        <button class=${'nav-item' + (MORE.some(([s]) => s === section) ? ' on' : '')} aria-expanded=${menu} onClick=${() => setMenu(!menu)}>More</button>
-        ${menu && html`<div class="menu up" onClick=${() => setMenu(false)}>${more()}
-          ${st.session.feedback_enabled && html`<button onClick=${() => setState({ feedback: true })}><${Icon} name="circle-help" size=${16} /> Send feedback</button>`}</div>`}
-      </div>
-    </nav>
+    ${fab && html`<a class="fab" href="#/new" aria-label="New ticket"><${Icon} name="plus" size=${22} /><span>New ticket</span></a>`}
+    ${menu && html`<${Drawer} route=${route} onClose=${closeMenu} />`}
     ${st.newWorkspace && html`<${NewWorkspace} onClose=${() => setState({ newWorkspace: false })} />`}
     ${st.feedback && html`<${FeedbackModal} user=${st.session.user} onClose=${() => setState({ feedback: false })} />`}
     ${st.palette && html`<${CommandMenu} onClose=${() => setState({ palette: false })} />`}

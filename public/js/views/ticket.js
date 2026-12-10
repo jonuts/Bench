@@ -9,7 +9,7 @@ import {
 import {
   Avatar, Composer, Dial, DropVeil, ErrorNote, FileThumb, Icon, Loading, Markdown, MemberOptions, MentionArea,
   MilestoneOptions, REPEATS, SpecOptions, Thread, Time, nameOf, repeatLabel, toast, toggleTask, uploadAll, useAsync, useDropFiles,
-  useMarkup, usePasteImages,
+  Sheet, useMarkup, usePasteImages,
 } from '../ui.js';
 import { NotFound } from './landing.js';
 import { groupLabel, quickFields } from './tickets.js';
@@ -93,14 +93,27 @@ function Description({ value, onSave }) {
 
 // Status as five steps: passed ones solid, the current one lume, later ones outlined.
 // Won't do sits outside the steps (set from More); clicking any step reopens it.
+const STATUS_HINT = { new: 'Not looked at yet', todo: 'Ready to pick up', doing: 'Someone’s on it', review: 'Waiting for a look', done: 'Finished' };
+
 function StatusSteps({ status, onSet }) {
   const at = BOARD_STATUSES.indexOf(status);
+  const [sheet, setSheet] = useState(false);
+  const label = status === 'wontdo' ? statusLabel('wontdo') : groupLabel(status);
   return html`<div class="steps-row">
     <div class="steps" role="group" aria-label="Status">
       ${BOARD_STATUSES.map((s, i) => html`<button type="button" key=${s} class=${'step' + (i < at ? ' passed' : i === at ? ' now' : '')}
         aria-current=${i === at ? 'step' : undefined} onClick=${() => { if (s !== status) onSet(s); }}><${Dial} status=${s} /> ${groupLabel(s)}</button>`)}
     </div>
     ${status === 'wontdo' && html`<span class="tag">${statusLabel('wontdo')}</span>`}
+    <button type="button" class="status-pill" aria-haspopup="dialog" onClick=${() => setSheet(true)}>
+      <${Dial} status=${status} /><span>${label}</span><${Icon} name="chevron-down" size=${15} /></button>
+    ${sheet && html`<${Sheet} title="Status" onClose=${() => setSheet(false)}>
+      <div class="sheet-list" role="radiogroup" aria-label="Status">
+        ${BOARD_STATUSES.map((s) => html`<button type="button" key=${s} role="radio" aria-checked=${s === status} class=${s === status ? 'on' : ''}
+          onClick=${() => { setSheet(false); if (s !== status) onSet(s); }}>
+          <${Dial} status=${s} /><span class="sheet-text"><span>${groupLabel(s)}</span><span class="muted small">${STATUS_HINT[s]}</span></span>
+          ${s === status ? html`<${Icon} name="check" size=${18} />` : null}</button>`)}
+      </div><//>`}
   </div>`;
 }
 
@@ -279,8 +292,8 @@ function MoreMenu({ t, onRemove, onWontDo }) {
   useEffect(() => {
     if (!open) return undefined;
     const close = (e) => { if (!e.target.closest('.more-menu')) setOpen(false); };
-    document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
   }, [open]);
   const move = async (w) => {
     setOpen(false);

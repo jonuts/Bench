@@ -454,9 +454,9 @@ export function TicketsPage({ route }) {
           }} />`}
         </form>
         <div class="seg" role="group" aria-label="Layout">
-          <button class=${mode === 'list' ? 'on' : ''} aria-pressed=${mode === 'list'} onClick=${() => setMode('list')}><${Icon} name="list-todo" size=${15} /> List</button>
-          <button class=${mode === 'board' ? 'on' : ''} aria-pressed=${mode === 'board'} onClick=${() => setMode('board')}><${Icon} name="kanban" size=${15} /> Board</button>
-          <button class=${mode === 'calendar' ? 'on' : ''} aria-pressed=${mode === 'calendar'} onClick=${() => setMode('calendar')}><${Icon} name="calendar-days" size=${15} /> Calendar</button>
+          <button class=${mode === 'list' ? 'on' : ''} aria-pressed=${mode === 'list'} onClick=${() => setMode('list')}><${Icon} name="list-todo" size=${15} /><span class="seg-label"> List</span></button>
+          <button class=${mode === 'board' ? 'on' : ''} aria-pressed=${mode === 'board'} onClick=${() => setMode('board')}><${Icon} name="kanban" size=${15} /><span class="seg-label"> Board</span></button>
+          <button class=${mode === 'calendar' ? 'on' : ''} aria-pressed=${mode === 'calendar'} onClick=${() => setMode('calendar')}><${Icon} name="calendar-days" size=${15} /><span class="seg-label"> Calendar</span></button>
         </div>
       </div>
     </header>
