@@ -7,7 +7,7 @@
 #      certificate, type Apple Distribution, with that key.
 #   3. Make sure the app record win.benchpm.app exists in App Store Connect.
 #
-# ios-check needs none of that: it compiles for the simulator without signing.
+# ios-check needs none of that: it compiles for the simulator without signing, on pushes to main.
 
 definitions:
   ios-app: &ios_env
@@ -28,11 +28,10 @@ workflows:
     environment:
       <<: *ios_env
     triggering:
-      events: [pull_request]
+      events: [push]
       branch_patterns:
-        - pattern: '*'
+        - pattern: main
           include: true
-          source: true
     when:
       changeset:
         includes: ['ios-app/**', 'codemagic.yaml']

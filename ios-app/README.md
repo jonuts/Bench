@@ -47,7 +47,7 @@ To try a local server instead of benchpm.win, change `server.url` in
 
 `codemagic.yaml` at the repo root has two workflows:
 
-- **ios-check** compiles for the simulator without signing on pull requests that touch
-  `ios-app/`. It needs no Apple setup.
+- **ios-check** compiles for the simulator without signing when a change to `ios-app/`
+  lands on `main` (not on pull requests). It needs no Apple setup.
 - **ios-testflight** runs on tags like `ios-v1.0.0`. It signs with a Codemagic-managed
   distribution certificate and uploads to TestFlight. The setup steps are at the top of the file.
