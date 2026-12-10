@@ -6,6 +6,7 @@ import { api, del, get, patch, post } from '../api.js';
 import { KINDS, PRIORITIES, fullDate, plural } from '../format.js';
 import { afterWorkspaceDeleted, members, pref, refreshLists, refreshTemplates, setPref, setState, settings, useStore, workspace } from '../store.js';
 import { Avatar, ErrorNote, Icon, Modal, clearDrafts, copyText, toast } from '../ui.js';
+import { appPushState, disableAppPush, enableAppPush, isApp } from '../native.js';
 
 function Section({ id, title, lead, children }) {
   return html`<section class="settings-section" id=${'set-' + id}><h2>${title}</h2>${lead && html`<p class="muted small">${lead}</p>`}${children}</section>`;
@@ -34,13 +35,14 @@ const LEVEL_LABELS = [['off', 'Off'], ['mentions', 'Mentions and assignments'], 
 function Notifications() {
   const [info, setInfo] = useState(null);
   const [device, setDevice] = useState('checking');
-  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const supported = isApp || ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window);
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   const load = () => get('/notify').then(setInfo, () => {});
   useEffect(() => {
     load();
     if (!supported) { setDevice('unsupported'); return; }
+    if (isApp) { appPushState().then((v) => setDevice(v === 'denied' ? 'off' : v), () => setDevice('off')); return; }
     navigator.serviceWorker.ready.then((reg) => reg.pushManager.getSubscription()).then((sub) => setDevice(sub ? 'on' : 'off'), () => setDevice('off'));
   }, []);
   const setPref = async (k, v) => {
@@ -48,6 +50,14 @@ function Notifications() {
   };
   const enable = async () => {
     try {
+      if (isApp) {
+        await enableAppPush();
+        setDevice('on');
+        if (info.prefs.push === 'off') await setPref('push', 'mentions');
+        setTimeout(load, 1500);
+        toast('Notifications are on for this phone');
+        return;
+      }
       const perm = await Notification.requestPermission();
       if (perm !== 'granted') throw new Error('Notifications are blocked for Bench. Allow them in your browser’s site settings, then try again.');
       const reg = await navigator.serviceWorker.ready;
@@ -60,6 +70,7 @@ function Notifications() {
     } catch (e) { toast(e.message, 'error'); }
   };
   const disable = async () => {
+    if (isApp) { await disableAppPush(); setDevice('off'); load(); return; }
     const reg = await navigator.serviceWorker.ready;
     const sub = await reg.pushManager.getSubscription();
     if (sub) { await post('/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
@@ -769,6 +780,7 @@ export function SettingsPage({ route }) {
     ${st.session.is_admin && html`<${ErrorsSection} />`}
 
     <p class="page-foot"><button class="btn ghost" onClick=${async () => {
+      if (isApp) await disableAppPush();
       await post('/logout');
       clearDrafts();
       // Don't leave cached pages behind on a shared computer.

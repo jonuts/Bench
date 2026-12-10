@@ -25,7 +25,9 @@
     "test:connect": "python3 scripts/e2e-connect.py",
     "test:members": "node scripts/members-test.mjs",
     "test:perf": "node scripts/perf-test.mjs",
-    "test:refresh": "node scripts/refresh-test.mjs"
+    "test:refresh": "node scripts/refresh-test.mjs",
+    "test:apns": "node scripts/apns-test.mjs",
+    "test:app-signin": "node scripts/app-signin-test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

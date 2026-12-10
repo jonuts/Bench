@@ -175,4 +175,9 @@ export async function googleFinish(c) {
   return { email: String(info.email).toLowerCase(), name: String(info.name || info.given_name || '').slice(0, 80), intent: saved.intent || {} };
 }
 
+// What the person was doing when they left for Google (empty if the cookie is gone).
+export function googleIntent(c) {
+  try { return JSON.parse(readCookie(c, 'bench_google'))?.intent || {}; } catch { return {}; }
+}
+
 export const clearGoogleCookie = (c) => cookie(c, 'bench_google', '', 0);

@@ -1,0 +1,17 @@
+{
+  "appId": "com.honeytech.bench",
+  "appName": "Bench",
+  "webDir": "www",
+  "server": {
+    "url": "https://benchpm.win",
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "scheme": "Bench",
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "plugins": {
+    "PushNotifications": { "presentationOptions": ["badge", "sound", "alert"] }
+  }
+}

@@ -152,6 +152,23 @@ npm run deploy
 
 The Workers Free plan includes 10 minutes of browser time a day (at most one capture every 10 seconds), which is plenty for occasional captures.
 
+## Optional: push to the iOS app
+
+The iOS app registers its device with Bench and gets notifications through Apple (APNs).
+Web push keeps working for the installed web app. In the Apple Developer account, make a key
+with **Apple Push Notifications service (APNs)** (Certificates, Identifiers & Profiles → Keys),
+download the `.p8` file once, then:
+
+```sh
+npx wrangler pages secret put APNS_KEY_ID        # the key's 10-character id
+npx wrangler pages secret put APNS_TEAM_ID       # your team id (Membership details)
+npx wrangler pages secret put APNS_PRIVATE_KEY   # paste the whole .p8 file
+npx wrangler pages secret put APNS_TOPIC         # the app's bundle id
+npm run deploy
+```
+
+Without these, iOS devices are skipped and nothing else changes.
+
 ## Security notes
 
 - Passwords are hashed with PBKDF2; sessions are random tokens in an HttpOnly cookie,

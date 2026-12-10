@@ -1,0 +1,82 @@
+# Codemagic builds for the iOS app in ios-app/ (a Capacitor shell around benchpm.win).
+#
+# One-time setup in Codemagic (Team settings):
+#   1. Integrations → Developer Portal → add the App Store Connect API key (named "Yawl" here)
+#      (Issuer ID, Key ID and the .p8 file; role App Manager). Used to upload to TestFlight.
+#   2. codemagic.yaml settings → Code signing identities:
+#      - iOS provisioning profiles: an App Store profile for com.honeytech.bench, made after Push
+#        Notifications was switched on for that App ID (uploaded as "bench").
+#      - iOS certificates: the Apple Distribution certificate (.p12) that profile was made with.
+#      ios_signing below picks both up by bundle id and distribution type.
+#   3. The app record com.honeytech.bench exists in App Store Connect.
+#
+# ios-check needs none of that: it compiles for the simulator without signing, on pushes to main.
+
+definitions:
+  ios-app: &ios_env
+    xcode: latest
+    node: latest
+  install: &install
+    name: Install and sync Capacitor
+    script: |
+      cd ios-app
+      npm ci
+      npx cap sync ios
+
+workflows:
+  ios-check:
+    name: iOS compile check
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      <<: *ios_env
+    triggering:
+      events: [push]
+      branch_patterns:
+        - pattern: main
+          include: true
+    when:
+      changeset:
+        includes: ['ios-app/**', 'codemagic.yaml']
+    scripts:
+      - *install
+      - name: Build for the simulator (unsigned)
+        script: |
+          xcodebuild -project ios-app/ios/App/App.xcodeproj -scheme App \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO build | xcpretty
+
+  ios-testflight:
+    name: iOS TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    integrations:
+      app_store_connect: Yawl
+    environment:
+      <<: *ios_env
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.honeytech.bench
+    triggering:
+      events: [tag]
+      tag_patterns:
+        - pattern: 'ios-v*'
+          include: true
+    scripts:
+      - *install
+      - name: Use the Codemagic signing profiles
+        script: xcode-project use-profiles --project ios-app/ios/App/App.xcodeproj
+      - name: Set the build number
+        script: |
+          sed -i '' -E "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = $((PROJECT_BUILD_NUMBER + 1));/" \
+            ios-app/ios/App/App.xcodeproj/project.pbxproj
+      - name: Build the .ipa
+        script: |
+          xcode-project build-ipa --project ios-app/ios/App/App.xcodeproj --scheme App
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

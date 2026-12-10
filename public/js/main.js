@@ -3,6 +3,7 @@
 import { html, render, useEffect, useState } from 'preact';
 import { post, setUnauthorizedHandler } from './api.js';
 import './errors.js';
+import { syncAppPush } from './native.js';
 import {
   getState, go, loadSession, pollPulse, refreshLists, setState, switchWorkspace, ticketsUrl, useRoute, useStore,
 } from './store.js';
@@ -171,7 +172,7 @@ function App() {
 
   useEffect(() => {
     setUnauthorizedHandler(() => setState({ session: null }));
-    loadSession().then(() => { setBooted(true); pollPulse(); }, (e) => { setBootError(e); setBooted(true); });
+    loadSession().then((sess) => { setBooted(true); pollPulse(); if (sess.user) syncAppPush(); }, (e) => { setBootError(e); setBooted(true); });
   }, []);
 
   useEffect(() => {

@@ -1,0 +1,17 @@
+{
+  "name": "bench-ios",
+  "private": true,
+  "description": "Bench for iOS: a Capacitor shell around the Bench web app, with native push and sign-in.",
+  "scripts": {
+    "sync": "cap sync ios",
+    "open": "cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/ios": "^9.1.1",
+    "@capacitor/push-notifications": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.1"
+  }
+}
