@@ -445,7 +445,7 @@ export default function (route) {
       }
     }
     statements.push(
-      ...['workspace_members', 'sessions', 'api_tokens', 'oauth_grants', 'oauth_codes', 'push_subs', 'notifications', 'ticket_reads']
+      ...['workspace_members', 'sessions', 'api_tokens', 'oauth_grants', 'oauth_codes', 'push_subs', 'apns_devices', 'notifications', 'ticket_reads']
         .map((t) => stmt(db, `DELETE FROM ${t} WHERE user_id = ?`, uid)),
       stmt(db, `DELETE FROM invites WHERE used_at IS NULL AND (created_by = ? OR user_id = ?)`, uid, uid),
       stmt(db, `DELETE FROM login_codes WHERE email = ?`, c.user.email),

@@ -89,7 +89,7 @@ async function deliver(c, { user, kind }, { title, excerpt, url, number }) {
   const ref = number ? `#${number} ${title}` : `“${title}”`;
   const subject = describe(kind, actor, ref);
   const tasks = [];
-  if (wants(prefs.push)) tasks.push(sendPushTo(c, user.id));
+  if (wants(prefs.push)) tasks.push(sendPushTo(c, user.id, { title: subject, body: excerpt, url }));
   if (wants(prefs.email) && c.env.RESEND_API_KEY && c.env.EMAIL_FROM) {
     tasks.push(sendEmail(c, user.email, `[${c.ws.name}] ${subject}`, subject, excerpt, url));
   }
@@ -165,7 +165,13 @@ async function vapidHeader(keys, endpoint, subject) {
   return `vapid t=${unsigned}.${b64url(sig)}, k=${keys.pub}`;
 }
 
-export async function sendPushTo(c, userId) {
+// `msg` ({ title, body, url }) is only used by the iOS app: web pushes stay
+// empty and the service worker asks the inbox what to show.
+export async function sendPushTo(c, userId, msg) {
+  await Promise.all([sendWebPush(c, userId), sendApns(c, userId, msg)]);
+}
+
+async function sendWebPush(c, userId) {
   const db = c.env.DB;
   const subs = await all(db, `SELECT id, endpoint FROM push_subs WHERE user_id = ?`, userId);
   if (!subs.length) return;
@@ -183,3 +189,78 @@ export async function sendPushTo(c, userId) {
   }));
 }
 
+
+// ---------- iOS app push (APNs) ----------
+// Needs four settings (secrets): APNS_KEY_ID and APNS_TEAM_ID from the Apple
+// Developer account, APNS_PRIVATE_KEY (the .p8 file's text) and APNS_TOPIC (the
+// app's bundle id). Without them, iOS devices are simply skipped.
+
+export const apnsConfigured = (env) => Boolean(env.APNS_KEY_ID && env.APNS_TEAM_ID && env.APNS_PRIVATE_KEY && env.APNS_TOPIC);
+
+function pemToDer(pem) {
+  const body = String(pem).replace(/-----[^-]+-----/g, '').replace(/\\n/g, '').replace(/\s+/g, '');
+  const bin = atob(body);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+// Apple wants the provider token reused for 20 to 60 minutes (refreshing more
+// often than every 20 is refused), so one is kept in settings and shared by
+// every worker, and replaced after 40 minutes.
+export async function apnsJwt(db, env, nowSec = Math.floor(Date.now() / 1000)) {
+  const row = await first(db, `SELECT value FROM settings WHERE key = 'apns_jwt'`);
+  if (row) {
+    try {
+      const saved = JSON.parse(row.value);
+      if (saved.kid === env.APNS_KEY_ID && nowSec - saved.iat < 40 * 60) return saved.jwt;
+    } catch { /* make a new one */ }
+  }
+  const enc = (o) => b64url(new TextEncoder().encode(JSON.stringify(o)));
+  const unsigned = `${enc({ alg: 'ES256', kid: env.APNS_KEY_ID })}.${enc({ iss: env.APNS_TEAM_ID, iat: nowSec })}`;
+  const key = await crypto.subtle.importKey('pkcs8', pemToDer(env.APNS_PRIVATE_KEY), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(unsigned)));
+  const jwt = `${unsigned}.${b64url(sig)}`;
+  await run(db, `INSERT OR REPLACE INTO settings (key, value) VALUES ('apns_jwt', ?)`, JSON.stringify({ jwt, iat: nowSec, kid: env.APNS_KEY_ID }));
+  return jwt;
+}
+
+export function apnsPayload(msg, badge) {
+  const title = String(msg?.title || 'Bench').slice(0, 180);
+  const body = String(msg?.body || 'Something new in your inbox').slice(0, 400);
+  // The app opens this path inside its web view.
+  let path = '/#/inbox';
+  try { if (msg?.url) { const u = new URL(msg.url); path = u.pathname + u.search + u.hash; } } catch { /* keep the inbox */ }
+  return { aps: { alert: { title, body }, sound: 'default', badge, 'thread-id': 'bench' }, path };
+}
+
+async function sendApns(c, userId, msg) {
+  const env = c.env;
+  if (!apnsConfigured(env)) return;
+  const db = env.DB;
+  const devices = await all(db, `SELECT id, token, sandbox FROM apns_devices WHERE user_id = ?`, userId);
+  if (!devices.length) return;
+  let jwt;
+  try { jwt = await apnsJwt(db, env); } catch (e) { console.error('apns key', e); reportError(env, c.ctx, { source: 'server', message: 'APNs key could not be used: ' + (e?.message || e), where: 'apns' }); return; }
+  const unread = (await first(db, `SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL`, userId))?.n || 0;
+  const body = JSON.stringify(apnsPayload(msg, unread));
+  await Promise.all(devices.map(async (d) => {
+    const host = d.sandbox ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com';
+    try {
+      const res = await fetch(`${host}/3/device/${d.token}`, {
+        method: 'POST',
+        headers: {
+          authorization: `bearer ${jwt}`, 'apns-topic': env.APNS_TOPIC, 'apns-push-type': 'alert',
+          'apns-priority': '10', 'apns-expiration': String(Math.floor(Date.now() / 1000) + 86400), 'content-type': 'application/json',
+        },
+        body,
+      });
+      if (res.ok) return;
+      const text = await res.text();
+      // The app was deleted, or the token belongs to the other environment.
+      if (res.status === 410 || (res.status === 400 && /BadDeviceToken|DeviceTokenNotForTopic/.test(text))) {
+        await run(db, `DELETE FROM apns_devices WHERE id = ?`, d.id);
+      } else console.error('apns failed', res.status, text);
+    } catch (e) { console.error('apns failed', e); }
+  }));
+}

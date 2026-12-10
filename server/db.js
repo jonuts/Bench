@@ -326,9 +326,17 @@ const V12 = [
        ON CONFLICT (workspace_id, kind) DO UPDATE SET last = MAX(last, excluded.last); END`,
 ];
 
+// V13: native iOS app push (APNs device tokens), next to web push subscriptions.
+const V13 = [
+  `CREATE TABLE IF NOT EXISTS apns_devices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, token TEXT NOT NULL UNIQUE,
+    sandbox INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS apns_devices_user ON apns_devices(user_id)`,
+];
+
 const AFTER = { 11: renumberReferences };
 
-const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12];
+const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13];
 
 let ready = false;
 
