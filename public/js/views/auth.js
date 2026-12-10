@@ -5,7 +5,8 @@
 import { html, useEffect, useRef, useState } from 'preact';
 import { get, post } from '../api.js';
 import { getState, go, setState, useRoute } from '../store.js';
-import { ErrorNote, Loading } from '../ui.js';
+import { ErrorNote, Loading, toast } from '../ui.js';
+import { appGoogleSignIn, isApp } from '../native.js';
 import { CONTACT } from './landing.js';
 
 function AuthCard({ title, lead, children }) {
@@ -33,7 +34,16 @@ function GoogleButton({ intent, extra = {}, label = 'Continue with Google' }) {
   const here = location.hash;
   const back = intent === 'login' && /^#\/(?!(login|signup|setup|invite)\b)/.test(here) ? '/' + here : '/#/me';
   const q = new URLSearchParams({ intent, next: back, ...extra });
-  return html`<a class="btn wide google-btn" href=${`/api/auth/google?${q}`}><${GoogleG} /> ${label}</a>`;
+  // In the iOS app, Google opens in the system sign-in sheet instead (Google blocks app web views).
+  const inApp = async (e) => {
+    if (!isApp) return;
+    e.preventDefault();
+    try {
+      const next = await appGoogleSignIn(Object.fromEntries(q));
+      if (next) { location.replace(next); location.reload(); }
+    } catch (err) { toast(err.message, 'error'); }
+  };
+  return html`<a class="btn wide google-btn" href=${`/api/auth/google?${q}`} onClick=${inApp}><${GoogleG} /> ${label}</a>`;
 }
 
 const Or = () => html`<div class="auth-or"><span>or</span></div>`;
