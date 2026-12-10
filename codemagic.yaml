@@ -2,10 +2,13 @@
 #
 # One-time setup in Codemagic (Team settings):
 #   1. Integrations → Developer Portal → add the App Store Connect API key, named "Bench ASC"
-#      (Issuer ID, Key ID and the .p8 file; role App Manager).
-#   2. codemagic.yaml settings → Code signing identities → iOS certificates → Generate
-#      certificate, type Apple Distribution, with that key.
-#   3. Make sure the app record win.benchpm.app exists in App Store Connect.
+#      (Issuer ID, Key ID and the .p8 file; role App Manager). Used to upload to TestFlight.
+#   2. codemagic.yaml settings → Code signing identities:
+#      - iOS provisioning profiles: an App Store profile for com.honeytech.bench, made after Push
+#        Notifications was switched on for that App ID (uploaded as "bench").
+#      - iOS certificates: the Apple Distribution certificate (.p12) that profile was made with.
+#      ios_signing below picks both up by bundle id and distribution type.
+#   3. The app record com.honeytech.bench exists in App Store Connect.
 #
 # ios-check needs none of that: it compiles for the simulator without signing, on pushes to main.
 
@@ -53,7 +56,7 @@ workflows:
       <<: *ios_env
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: win.benchpm.app
+        bundle_identifier: com.honeytech.bench
     triggering:
       events: [tag]
       tag_patterns:

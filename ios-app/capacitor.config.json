@@ -1,5 +1,5 @@
 {
-  "appId": "win.benchpm.app",
+  "appId": "com.honeytech.bench",
   "appName": "Bench",
   "webDir": "www",
   "server": {

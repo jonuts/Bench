@@ -21,7 +21,7 @@ const db = {
 const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
 const der = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
 const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...der)).match(/.{1,64}/g).join('\n')}\n-----END PRIVATE KEY-----`;
-const env = { APNS_KEY_ID: 'ABC123DEFG', APNS_TEAM_ID: 'TEAM123456', APNS_PRIVATE_KEY: pem, APNS_TOPIC: 'win.benchpm.app' };
+const env = { APNS_KEY_ID: 'ABC123DEFG', APNS_TEAM_ID: 'TEAM123456', APNS_PRIVATE_KEY: pem, APNS_TOPIC: 'com.honeytech.bench' };
 ok(apnsConfigured(env) && !apnsConfigured({ ...env, APNS_TOPIC: '' }), 'APNs counts as set up only with all four settings');
 
 const t0 = 1_800_000_000;

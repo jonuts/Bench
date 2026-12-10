@@ -28,7 +28,7 @@ npx cap open ios       # opens Xcode
 ```
 
 In Xcode, pick your team under Signing & Capabilities (the bundle id is
-`win.benchpm.app`), check that **Push Notifications** is listed there, then run on a
+`com.honeytech.bench`), check that **Push Notifications** is listed there, then run on a
 phone. Debug builds register their device token as a sandbox one; TestFlight and App
 Store builds use production.
 
