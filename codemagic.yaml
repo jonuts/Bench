@@ -1,7 +1,7 @@
 # Codemagic builds for the iOS app in ios-app/ (a Capacitor shell around benchpm.win).
 #
 # One-time setup in Codemagic (Team settings):
-#   1. Integrations → Developer Portal → add the App Store Connect API key, named "Bench ASC"
+#   1. Integrations → Developer Portal → add the App Store Connect API key (named "Yawl" here)
 #      (Issuer ID, Key ID and the .p8 file; role App Manager). Used to upload to TestFlight.
 #   2. codemagic.yaml settings → Code signing identities:
 #      - iOS provisioning profiles: an App Store profile for com.honeytech.bench, made after Push
@@ -51,7 +51,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 45
     integrations:
-      app_store_connect: Bench ASC
+      app_store_connect: Yawl
     environment:
       <<: *ios_env
       ios_signing:
