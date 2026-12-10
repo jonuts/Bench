@@ -42,3 +42,12 @@ To try a local server instead of benchpm.win, change `server.url` in
 - `ios/App/App/AppDelegate.swift`: hands APNs tokens to the push plugin.
 - `ios/App/App/App.entitlements`: push (`aps-environment`).
 - `www/`: only the "Can't reach Bench" page shown when the phone is offline.
+
+## CI (Codemagic)
+
+`codemagic.yaml` at the repo root has two workflows:
+
+- **ios-check** compiles for the simulator without signing on pull requests that touch
+  `ios-app/`. It needs no Apple setup.
+- **ios-testflight** runs on tags like `ios-v1.0.0`. It signs with a Codemagic-managed
+  distribution certificate and uploads to TestFlight. The setup steps are at the top of the file.
