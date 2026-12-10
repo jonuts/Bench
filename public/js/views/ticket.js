@@ -279,8 +279,8 @@ function MoreMenu({ t, onRemove, onWontDo }) {
   useEffect(() => {
     if (!open) return undefined;
     const close = (e) => { if (!e.target.closest('.more-menu')) setOpen(false); };
-    document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
   }, [open]);
   const move = async (w) => {
     setOpen(false);

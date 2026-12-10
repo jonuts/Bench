@@ -1052,6 +1052,11 @@ a.chip-btn { text-decoration: none; }
   .bulk-bar { bottom: calc(12px + var(--bar)); }
   .form-actions.sticky { bottom: var(--bar); }
   .toasts { bottom: calc(18px + var(--bar)); }
+  /* While typing on a touch screen the bar is hidden (it would sit on top of the keyboard), and nothing makes room for it. */
+  @media (hover: none) {
+    .typing { --bar: 0px; }
+    .typing .bottombar { display: none; }
+  }
   .page { padding: 16px 14px 64px; }
   /* One column: the details panel drops in after the description, before subtasks and the discussion. */
   /* The spec's side panel drops in after the spec text, before its tickets and the discussion. */

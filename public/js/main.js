@@ -72,8 +72,8 @@ function WorkspaceSwitcher() {
   useEffect(() => {
     if (!open) return undefined;
     const close = (e) => { if (!e.target.closest('.ws-switch')) setOpen(false); };
-    document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
   }, [open]);
   return html`<div class="ws-switch">
     <button class="brand" onClick=${() => setOpen(!open)} aria-expanded=${open} aria-haspopup="menu" title="Switch workspace">
@@ -129,9 +129,18 @@ function Shell({ route }) {
   useEffect(() => {
     if (!menu) return undefined;
     const close = (e) => { if (!e.target.closest('.bottombar-more')) setMenu(false); };
-    document.addEventListener('click', close);
-    return () => document.removeEventListener('click', close);
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
   }, [menu]);
+  // On phones the keyboard pushes the fixed bottom bar up over what you are typing: hide the bar while a field has focus.
+  useEffect(() => {
+    const typing = (el) => el && el.matches && el.matches('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), textarea, select, [contenteditable]');
+    const sync = () => document.documentElement.classList.toggle('typing', typing(document.activeElement));
+    const later = () => setTimeout(sync, 0);
+    addEventListener('focusin', sync);
+    addEventListener('focusout', later);
+    return () => { removeEventListener('focusin', sync); removeEventListener('focusout', later); };
+  }, []);
   const wide = route.parts[0] === 'demos' && route.parts[1];
   const section = route.parts[0];
   const more = () => MORE.map(([s, label]) => html`<${NavLink} key=${s} href=${'#/' + s} label=${label} active=${section === s} badge=${s === 'activity' ? st.pulse.unread : 0} />`);
