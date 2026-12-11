@@ -124,3 +124,20 @@ export function listenSwipeClose(el, onClose) {
   el.addEventListener('touchend', up, { passive: true });
   return () => { el.removeEventListener('touchstart', down); el.removeEventListener('touchend', up); };
 }
+
+// TEMPORARY (BEN-75): report each touch that starts near the left edge, whether or not the swipe code acts on it.
+export function debugEdgeTouches(report) {
+  let s = null;
+  addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    s = t && t.clientX <= 80 ? { x: t.clientX, y: t.clientY } : null;
+  }, { passive: true, capture: true });
+  const end = (e) => {
+    if (!s) return;
+    const t = e.changedTouches[0];
+    report(`${e.type === 'touchcancel' ? 'cancelled' : 'touch'} from x ${Math.round(s.x)}, moved ${Math.round(t.clientX - s.x)} across, ${Math.round(t.clientY - s.y)} down`);
+    s = null;
+  };
+  addEventListener('touchend', end, { passive: true, capture: true });
+  addEventListener('touchcancel', end, { passive: true, capture: true });
+}
