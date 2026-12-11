@@ -1,8 +1,16 @@
 import UIKit
 import Capacitor
+import WebKit
 
 class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        // The app loads benchpm.win live, but the web view kept old copies of its code across
+        // launches, so deploys didn't show up until a reinstall (BEN-75). Drop the web view's
+        // HTTP cache on every launch. Sign-in cookies, local storage and offline data stay.
+        WKWebsiteDataStore.default().removeData(
+            ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache],
+            modifiedSince: .distantPast
+        ) {}
         return true
     }
 
