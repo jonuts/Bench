@@ -62,7 +62,7 @@ export function MyWorkPage() {
     <${ForYouSwitch} at="me" />
     <header class="page-head"><div class="lede"><h1>My work</h1>
       <p class="lede-sub">${plural(data.tickets.length, 'open ticket')} assigned to you${many ? `, in ${plural(new Set(data.tickets.map((t) => t.workspace_id)).size, 'workspace')}` : ''}</p></div></header>
-    ${showWelcome && html`<${GettingStarted} onClose=${() => { setPref('welcomeHidden', [...(pref('welcomeHidden') || []), wsId]); history.replaceState(null, '', '#/me'); dispatchEvent(new HashChangeEvent('hashchange')); }} />`}
+    ${showWelcome && html`<${GettingStarted} onClose=${() => { setPref('welcomeHidden', [...(pref('welcomeHidden') || []), wsId]); history.replaceState(history.state, '', '#/me'); dispatchEvent(new HashChangeEvent('hashchange')); }} />`}
     <p class="page-lead">Everything assigned to you that isn’t done, from every workspace, soonest first.</p>
     ${!data.tickets.length && !showWelcome && html`<${Empty} title="Nothing assigned to you" icon="briefcase"><p>Take a ticket with “Take it” or press <kbd>A</kbd> on a ticket.</p><//>`}
     ${groups.map((g) => html`<section key=${g.id} class=${'mywork-group ' + g.id}>

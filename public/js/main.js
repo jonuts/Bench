@@ -1,8 +1,9 @@
 // Bench: app shell, top bar (a menu button and side menu on phones), routing and global shortcuts.
 
-import { html, render, useCallback, useEffect, useState } from 'preact';
+import { html, render, useCallback, useEffect, useRef, useState } from 'preact';
 import { post, setUnauthorizedHandler } from './api.js';
 import './errors.js';
+import { edgeSwipeOn, goBack, listenEdgeSwipe, listenSwipeClose, trackDepth } from './gesture.js';
 import { syncAppPush } from './native.js';
 import {
   getState, go, loadSession, pollPulse, refreshLists, setState, switchWorkspace, ticketsUrl, useRoute, useStore,
@@ -103,6 +104,8 @@ const DRAWER = [
 function Drawer({ route, onClose }) {
   const st = useStore();
   const [wsOpen, setWsOpen] = useState(false);
+  const back = useRef(null);
+  useEffect(() => listenSwipeClose(back.current, onClose), [onClose]);
   const current = st.session.workspace;
   const list = st.session.workspaces || [];
   const unread = (id) => (st.pulse.workspaces || []).find((w) => w.id === id)?.unread || 0;
@@ -121,7 +124,7 @@ function Drawer({ route, onClose }) {
   const badge = (s) => s === 'foryou' ? st.pulse.inbox : s === 'activity' ? st.pulse.unread : 0;
   const item = ([s, label, icon]) => html`<a key=${s} class=${'drawer-item' + (on(s) ? ' on' : '')} href=${href(s)} aria-current=${on(s) ? 'page' : undefined} onClick=${onClose}>
     <${Icon} name=${icon} size=${22} /><span class="nav-label">${label}</span>${badge(s) ? html`<span class="badge">${badge(s)}</span>` : null}</a>`;
-  return html`<div class="drawer-back" onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
+  return html`<div class="drawer-back" ref=${back} onClick=${(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <nav class="drawer" aria-label="Main">
       <button class="drawer-ws" aria-expanded=${wsOpen} onClick=${() => setWsOpen(!wsOpen)}>
         <span class="drawer-ws-mark" aria-hidden="true">${(current?.name || 'B').trim().charAt(0).toUpperCase()}</span>
@@ -173,6 +176,15 @@ function Shell({ route }) {
   const st = useStore();
   useEffect(() => { refreshLists().catch(() => {}); pollPulse(); }, []);
   useEffect(() => { setMenu(false); }, [route.path, st.session.workspace?.id]);
+  // iOS app: swipe in from the left edge goes back from a detail page, or opens the menu.
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  useEffect(() => {
+    if (!edgeSwipeOn()) return undefined;
+    const stop = trackDepth();
+    const off = listenEdgeSwipe(() => { if (!goBack(routeRef.current.parts)) setMenu(true); });
+    return () => { stop(); off(); };
+  }, []);
   // Links can name a workspace (…?ws=3): follow them there.
   const wantWs = Number(route.query.get('ws')) || null;
   const known = wantWs && (st.session.workspaces || []).some((w) => w.id === wantWs);
