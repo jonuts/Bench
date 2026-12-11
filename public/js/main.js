@@ -3,12 +3,12 @@
 import { html, render, useCallback, useEffect, useRef, useState } from 'preact';
 import { post, setUnauthorizedHandler } from './api.js';
 import './errors.js';
-import { debugEdgeTouches, edgeSwipeOn, goBack, listenEdgeSwipe, listenSwipeClose, once, trackDepth } from './gesture.js';
-import { isApp, syncAppPush } from './native.js';
+import { edgeSwipeOn, goBack, listenEdgeSwipe, listenSwipeClose, once, trackDepth } from './gesture.js';
+import { syncAppPush } from './native.js';
 import {
   getState, go, loadSession, pollPulse, refreshLists, setState, switchWorkspace, ticketsUrl, useRoute, useStore,
 } from './store.js';
-import { ErrorNote, Icon, Loading, Modal, Toasts, toast } from './ui.js';
+import { ErrorNote, Icon, Loading, Modal, Toasts } from './ui.js';
 import { ActivityPage } from './views/activity.js';
 import { InvitePage, LoginPage, SetupPage, SignupPage } from './views/auth.js';
 import { DemoPage, DemosPage } from './views/demos.js';
@@ -180,18 +180,12 @@ function Shell({ route }) {
   const routeRef = useRef(route);
   routeRef.current = route;
   useEffect(() => {
-    // TEMPORARY (BEN-75): on phones, say what the swipe code sees, to find why it does nothing on Jonah's iPhone.
-    const dbg = matchMedia('(pointer: coarse)').matches;
-    if (dbg) {
-      toast(`Swipe check: app ${isApp ? 'yes' : 'no'}, swipe ${edgeSwipeOn() ? 'on' : 'off'}, Capacitor ${window.Capacitor ? 'yes' : 'no'}`);
-      debugEdgeTouches((msg) => toast('Swipe check: ' + msg));
-    }
     if (!edgeSwipeOn()) return undefined;
     const stop = trackDepth();
     // The iOS app (from the build after 1.0) catches the swipe natively and calls
     // window.benchEdgeSwipe; the touch listener covers older builds and home-screen web apps.
     const swipe = once(() => { if (!goBack(routeRef.current.parts)) setMenu(true); });
-    window.benchEdgeSwipe = () => { if (dbg) toast('Swipe check: the app sent a swipe'); swipe(); };
+    window.benchEdgeSwipe = swipe;
     const off = listenEdgeSwipe(swipe);
     return () => { stop(); off(); delete window.benchEdgeSwipe; };
   }, []);

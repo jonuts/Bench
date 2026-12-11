@@ -5,7 +5,7 @@
 // cache is only used when the network isn't there. Bump VERSION when the list
 // of app files below changes.
 
-const VERSION = 'bench-v15';
+const VERSION = 'bench-v16';
 const SHELL = [
   '/', '/index.html', '/app.css', '/favicon.svg', '/manifest.webmanifest',
   '/vendor/preact.js', '/vendor/marked.js', '/vendor/purify.js',
