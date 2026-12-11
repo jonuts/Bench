@@ -5,7 +5,7 @@
 // cache is only used when the network isn't there. Bump VERSION when the list
 // of app files below changes.
 
-const VERSION = 'bench-v14';
+const VERSION = 'bench-v15';
 const SHELL = [
   '/', '/index.html', '/app.css', '/favicon.svg', '/manifest.webmanifest',
   '/vendor/preact.js', '/vendor/marked.js', '/vendor/purify.js',
@@ -54,7 +54,8 @@ async function networkFirst(req, isApi) {
   const key = isApi ? cacheKey(req) : req;
   const cache = await caches.open(VERSION);
   try {
-    const res = await fetch(req);
+    // App files: always ask the server (a 304 if unchanged), never a copy the browser kept.
+    const res = await (isApi || req.mode === 'navigate' ? fetch(req) : fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }));
     if (res.ok && (res.type === 'basic' || res.type === 'default')) cache.put(key, res.clone()).catch(() => {});
     return res;
   } catch (err) {

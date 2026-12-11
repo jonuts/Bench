@@ -18,3 +18,14 @@
 /vendor/modern-screenshot.js
   Cache-Control: public, max-age=86400
   Access-Control-Allow-Origin: *
+
+# App code has fixed names, so browsers and the iOS app must check for a new copy on every load
+# (a cheap 304 when nothing changed). Without this, iOS kept running old code after deploys.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
+/app.css
+  Cache-Control: no-cache
+/js/*
+  Cache-Control: no-cache
