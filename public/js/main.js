@@ -253,6 +253,26 @@ function App() {
     return () => { clearInterval(timer); removeEventListener('focus', tick); document.removeEventListener('visibilitychange', tick); };
   }, []);
 
+  // Phones keep Bench open in the background for hours (the iOS app especially), so a deploy
+  // never reached them until a full restart. Coming back after a while, load the page afresh,
+  // unless something is being typed or a dialog or the New ticket form is open.
+  useEffect(() => {
+    const AWAY = 10 * 60 * 1000;
+    let hiddenAt = 0;
+    const busy = () => {
+      const el = document.activeElement;
+      return (el && el.matches && el.matches('input, textarea, select, [contenteditable]'))
+        || document.querySelector('.modal-back, .drawer-back') || location.hash.startsWith('#/new');
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+      if (hiddenAt && Date.now() - hiddenAt > AWAY && !busy()) location.reload();
+      hiddenAt = 0;
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+
   useEffect(() => {
     let chord = 0;
     const GO = {
