@@ -6,8 +6,9 @@
 import { isApp } from './native.js';
 import { go, ticketsUrl } from './store.js';
 
-const EDGE = 24; // px from the left edge where a swipe may start
-const COMMIT = 60; // px across before it counts
+const EDGE = 44; // px from the left edge where a swipe may start
+const COMMIT = 50; // px across before it counts
+const FLICK = 25; // or this far, quickly
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 export const edgeSwipeOn = () => isApp || standalone();
 
@@ -46,47 +47,53 @@ export function goBack(parts) {
 }
 
 // onSwipe(): called once per finished swipe from the edge.
+// Real thumbs on iPhones first touch the glass some way in from the edge and
+// drift up or down, so the start zone is generous, the direction is decided
+// only after the finger has moved a little, and a quick flick counts too.
 export function listenEdgeSwipe(onSwipe) {
   let start = null;
   let mine = false;
+  let lastX = 0;
   const blocked = () => document.querySelector('.modal-back, .drawer-back');
+  const reset = () => { start = null; mine = false; };
+  const finish = () => {
+    if (!start || !mine) { reset(); return; }
+    const dx = lastX - start.x;
+    const fast = dx >= FLICK && Date.now() - start.t < 300;
+    reset();
+    if (dx >= COMMIT || fast) onSwipe();
+  };
   const down = (e) => {
-    start = null;
-    mine = false;
+    reset();
     if (e.touches.length !== 1 || blocked()) return;
     const t = e.touches[0];
     if (t.clientX > EDGE) return;
-    start = { x: t.clientX, y: t.clientY };
+    start = { x: t.clientX, y: t.clientY, t: Date.now() };
+    lastX = t.clientX;
   };
   const move = (e) => {
     if (!start) return;
     const t = e.touches[0];
+    lastX = t.clientX;
     const dx = t.clientX - start.x;
     const dy = Math.abs(t.clientY - start.y);
     if (!mine) {
-      if (dy > 12 && dy > dx) { start = null; return; } // a scroll
-      if (dx > 10) mine = true;
+      if (Math.hypot(dx, dy) < 8) return; // not sure yet
+      if (dx > 0 && dx >= dy * 0.7) mine = true;
+      else { reset(); return; } // a scroll
     }
-    if (mine && e.cancelable) e.preventDefault(); // keep boards and tables from scrolling sideways
+    if (e.cancelable) e.preventDefault(); // keep the page from scrolling under the swipe
   };
-  const up = (e) => {
-    if (!start || !mine) { start = null; return; }
-    const t = e.changedTouches[0];
-    const dx = t.clientX - start.x;
-    start = null;
-    mine = false;
-    if (dx >= COMMIT) onSwipe();
-  };
-  const cancel = () => { start = null; mine = false; };
-  addEventListener('touchstart', down, { passive: true });
-  addEventListener('touchmove', move, { passive: false });
-  addEventListener('touchend', up, { passive: true });
-  addEventListener('touchcancel', cancel, { passive: true });
+  // iOS may cancel the touch once the swipe is underway: count it if it got far enough.
+  addEventListener('touchstart', down, { passive: true, capture: true });
+  addEventListener('touchmove', move, { passive: false, capture: true });
+  addEventListener('touchend', finish, { passive: true, capture: true });
+  addEventListener('touchcancel', finish, { passive: true, capture: true });
   return () => {
-    removeEventListener('touchstart', down);
-    removeEventListener('touchmove', move);
-    removeEventListener('touchend', up);
-    removeEventListener('touchcancel', cancel);
+    removeEventListener('touchstart', down, { capture: true });
+    removeEventListener('touchmove', move, { capture: true });
+    removeEventListener('touchend', finish, { capture: true });
+    removeEventListener('touchcancel', finish, { capture: true });
   };
 }
 
