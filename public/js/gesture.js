@@ -46,6 +46,17 @@ export function goBack(parts) {
   return true;
 }
 
+// The native swipe and the touch listener can both see one swipe: act on it once.
+export function once(fn, ms = 700) {
+  let last = 0;
+  return () => {
+    const now = Date.now();
+    if (now - last < ms) return;
+    last = now;
+    fn();
+  };
+}
+
 // onSwipe(): called once per finished swipe from the edge.
 // Real thumbs on iPhones first touch the glass some way in from the edge and
 // drift up or down, so the start zone is generous, the direction is decided
