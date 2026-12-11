@@ -1,6 +1,7 @@
 import SwiftUI
 import Capacitor
 import AuthenticationServices
+import WebKit
 
 public struct CapacitorView: UIViewControllerRepresentable {
     public func makeUIViewController(context: Context) -> CAPBridgeViewController {
@@ -11,9 +12,29 @@ public struct CapacitorView: UIViewControllerRepresentable {
 }
 
 // Registers Bench's own plugin. (Kept in this file so the Xcode project needs no new entries.)
-class BenchViewController: CAPBridgeViewController {
+// Also catches a swipe in from the left edge natively: WebKit doesn't reliably pass touches
+// that start at the screen edge to the page, so the page never saw them. The page decides
+// what the swipe does (go back, or open the side menu) in public/js/gesture.js.
+class BenchViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(BenchAppPlugin())
+        let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgeSwipe(_:)))
+        edge.edges = .left
+        edge.delegate = self
+        view.addGestureRecognizer(edge)
+    }
+
+    @objc private func edgeSwipe(_ g: UIScreenEdgePanGestureRecognizer) {
+        guard g.state == .ended else { return }
+        let dx = g.translation(in: g.view).x
+        let vx = g.velocity(in: g.view).x
+        guard dx > 50 || (dx > 20 && vx > 300) else { return }
+        webView?.evaluateJavaScript("window.benchEdgeSwipe && window.benchEdgeSwipe()", completionHandler: nil)
+    }
+
+    // Let the page keep scrolling and tapping alongside the edge swipe.
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
     }
 }
 

@@ -3,7 +3,7 @@
 import { html, render, useCallback, useEffect, useRef, useState } from 'preact';
 import { post, setUnauthorizedHandler } from './api.js';
 import './errors.js';
-import { edgeSwipeOn, goBack, listenEdgeSwipe, listenSwipeClose, trackDepth } from './gesture.js';
+import { edgeSwipeOn, goBack, listenEdgeSwipe, listenSwipeClose, once, trackDepth } from './gesture.js';
 import { syncAppPush } from './native.js';
 import {
   getState, go, loadSession, pollPulse, refreshLists, setState, switchWorkspace, ticketsUrl, useRoute, useStore,
@@ -182,8 +182,12 @@ function Shell({ route }) {
   useEffect(() => {
     if (!edgeSwipeOn()) return undefined;
     const stop = trackDepth();
-    const off = listenEdgeSwipe(() => { if (!goBack(routeRef.current.parts)) setMenu(true); });
-    return () => { stop(); off(); };
+    // The iOS app (from the build after 1.0) catches the swipe natively and calls
+    // window.benchEdgeSwipe; the touch listener covers older builds and home-screen web apps.
+    const swipe = once(() => { if (!goBack(routeRef.current.parts)) setMenu(true); });
+    window.benchEdgeSwipe = swipe;
+    const off = listenEdgeSwipe(swipe);
+    return () => { stop(); off(); delete window.benchEdgeSwipe; };
   }, []);
   // Links can name a workspace (…?ws=3): follow them there.
   const wantWs = Number(route.query.get('ws')) || null;
