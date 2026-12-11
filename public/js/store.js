@@ -147,7 +147,7 @@ export function useRoute() {
 export function go(path, { replace = false } = {}) {
   const url = '#' + path;
   if (replace) {
-    history.replaceState(null, '', url);
+    history.replaceState(history.state, '', url);
     dispatchEvent(new HashChangeEvent('hashchange'));
   } else location.hash = path;
 }
