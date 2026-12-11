@@ -126,6 +126,27 @@ later, so pick this route instead of `npm run setup` above.
 Pages reads the D1 and R2 bindings from `wrangler.toml`. Every push to `main`
 deploys; other branches get preview URLs.
 
+### Check a deploy (production smoke test)
+
+After a deploy, run the smoke test against the live address:
+
+```sh
+BASE=https://benchpm.win npm run smoke:prod
+```
+
+On its own it only reads: pages, every app file the service worker and front end load,
+security headers, the 404 page, sign-in settings, and the connector's sign-in metadata.
+Add an API token (Settings → API tokens) to also check the signed-in flow:
+
+```sh
+BASE=https://benchpm.win BENCH_TOKEN=bench_… npm run smoke:prod
+```
+
+That makes a scratch workspace named “Smoke test …”, creates a ticket, comments, searches,
+uploads a file, saves a spec, asks the connector for the ticket, then deletes the workspace
+(files included). Your other workspaces are only read. If a run stops halfway it names the
+workspace to delete by hand, and the next run lists any left over. It exits non-zero on any failure.
+
 ## Local development
 
 ```sh
