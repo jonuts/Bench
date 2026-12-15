@@ -33,7 +33,7 @@ export function trackDepth() {
 // The page a detail screen goes back to when it was opened directly (a link, a notification).
 export function parentOf(parts) {
   const [a, b] = parts;
-  if (a === 't' || a === 'new') return ticketsUrl('status:open');
+  if (a === 't' || a === 'new' || a === 'triage') return ticketsUrl('status:open');
   if ((a === 'specs' || a === 'demos') && b) return '/' + a;
   return null;
 }
@@ -78,6 +78,7 @@ export function listenEdgeSwipe(onSwipe) {
     reset();
     if (e.touches.length !== 1 || blocked()) return;
     const t = e.touches[0];
+    if (t.target?.closest?.('.tdial-wrap')) return; // a finger on the triage dial only turns it
     if (t.clientX > EDGE) return;
     start = { x: t.clientX, y: t.clientY, t: Date.now() };
     lastX = t.clientX;

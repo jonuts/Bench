@@ -12,6 +12,7 @@ import {
   Avatar, Dial, Empty, ErrorNote, Icon, KindIcon, Loading, MemberOptions, MilestoneOptions, Priority, Time, repeatLabel, toast, useAsync,
 } from '../ui.js';
 import { CalendarView } from './calendar.js';
+import { TriageCard } from './triage.js';
 import { suggest, apply as applySuggestion } from '../suggest.js';
 
 const EXAMPLES = [
@@ -422,6 +423,8 @@ export function TicketsPage({ route }) {
   // Counts only on the default search: under any other filter they would describe the results,
   // not the workspace. None in calendar mode either: it loads its own tickets, by month.
   const head = mode !== 'calendar' && data && q.trim() === 'status:open' ? benchHeadline(tickets) : { title: 'Tickets' };
+  // Phones get a card that starts triage, on the two lists that show the New tickets.
+  const triageCount = mode === 'list' && ['status:open', 'status:new'].includes(q.trim()) ? tickets.filter((t) => t.status === 'new').length : 0;
   const row = (t) => html`<${TicketRow} key=${t.id} t=${t} selected=${selected.includes(t.number)}
     selecting=${selectMode || selected.length > 0} cursor=${rows[cursor] === t} onSelect=${toggle} />`;
   return html`<div class=${'page tickets-page mode-' + mode}>
@@ -467,6 +470,7 @@ export function TicketsPage({ route }) {
         <button class="link-btn" onClick=${renameView}>Rename</button>
         <button class="link-btn" onClick=${removeView}>Remove</button></span>`}
     </nav>` : null}
+    ${triageCount ? html`<${TriageCard} count=${triageCount} />` : null}
     <div class="result-line">
       ${!loading && mode !== 'calendar' && html`<span class="muted small">${mode === 'board' ? plural(tickets.length, 'ticket') + ' on the board' : plural(tickets.length, 'ticket')}
         ${mode === 'board' && fetchQ !== q ? ' (the board shows every status)' : ''}
