@@ -1,32 +1,41 @@
-/* Bench — Lume: deep navy with a pale yellow accent. Dark only (BEN-74).
-   Yellow (--lume) means "in progress or needs you now", never decoration.
-   States are carried by shape and lightness, so nothing relies on red vs green. Type: Rubik. */
+/* Bench in the Dial's colours: a cool grey page, white (or near-black) cards, one yellow and one blue.
+   Light and dark. theme.js sets data-theme on <html> from Settings > Appearance (Auto, Light, Dark).
+   Yellow (--lume) means "in progress or needs you now", and it fills the main button; never decoration.
+     --lume      the yellow fill (text on it is --on-lume)
+     --line-lit  yellow as a stroke: the edge round a yellow fill, lit groups, the current tab
+     --lume-ink  yellow as text or an icon
+   Blue (--focus) is where the keyboard is: focus outlines, the field being typed in, the cursor row. Links turn blue on hover.
+   There is no green, and red is never the only sign. States are carried by shape, weight and lightness,
+   so nothing relies on telling two hues apart. Type: Rubik. */
 
 :root {
-  color-scheme: dark;
-  --ground: #101C36;
-  --panel: #18284D;
-  --panel-lit: #1D2B47;
-  --line: #2D3F6E;
-  --line-lit: #F3E38B;
-  --ink: #EDF0F8;
-  --ink-soft: #B4BEDA;
-  --lume: #F3E38B;
-  --on-lume: #101C36;
-  --strong: #EDF0F8;
-  --on-strong: #101C36;
-  --primary: #F3E38B;
-  --on-primary: #101C36;
-  --link-hover: #F3E38B;
-  --focus: #F3E38B;
-  --doing-ring: #F3E38B;
-  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23B4BEDA' stroke-width='1.5'/%3E%3C/svg%3E");
+  color-scheme: light;
+  --ground: #eef1f6;      /* page */
+  --panel: #ffffff;       /* cards, fields */
+  --panel-lit: #f6f8fb;   /* raised: the lit group, selected rows, notices */
+  --line: #cdd4df;        /* hairlines and card outlines */
+  --edge: #7f8a9d;        /* borders of controls: 3:1 on a card */
+  --line-lit: #e0a400;
+  --ink: #0d1420;
+  --ink-soft: #5b6679;
+  --lume: #ffd23f;
+  --on-lume: #141005;
+  --lume-ink: #7a5c00;
+  --strong: #0d1420;      /* ink fill: the selected segment, passed steps, toasts */
+  --on-strong: #ffffff;
+  --primary: #ffd23f;
+  --on-primary: #141005;
+  --link-hover: #1f63d6;
+  --focus: #1f63d6;
+  --doing-ring: #0d1420;  /* the half-filled status glyph: an ink ring, so it shows on white */
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235b6679' stroke-width='1.5'/%3E%3C/svg%3E");
+  --scrim: rgba(13, 20, 32, .45);
+  --shadow: 0 1px 2px rgba(13, 20, 32, .08), 0 10px 30px rgba(13, 20, 32, .14);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .06);
 
   /* Derived from the colours above; they follow the mode on their own. */
   --hover: color-mix(in srgb, var(--ink) 8%, transparent);
-  --scrim: color-mix(in srgb, var(--on-lume) 55%, transparent);
   --veil: color-mix(in srgb, var(--panel) 88%, transparent);
-  --shadow: 0 1px 2px color-mix(in srgb, var(--on-lume) 20%, transparent), 0 10px 30px color-mix(in srgb, var(--on-lume) 30%, transparent);
   --grid: linear-gradient(color-mix(in srgb, var(--ink-soft) 12%, transparent) 1px, transparent 1px) 0 0 / 22px 22px,
           linear-gradient(90deg, color-mix(in srgb, var(--ink-soft) 12%, transparent) 1px, transparent 1px) 0 0 / 22px 22px;
 
@@ -37,6 +46,27 @@
   --r-card: 9px;
   --r: 8px;
   --r-chip: 4px;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #0a0d13;
+  --panel: #141a24;
+  --panel-lit: #1d2531;
+  --line: #283244;
+  --edge: #6f7b8f;
+  --line-lit: #ffd23f;
+  --ink: #eef2f8;
+  --ink-soft: #97a3b6;
+  --lume-ink: #ffd23f;
+  --strong: #eef2f8;
+  --on-strong: #0a0d13;
+  --link-hover: #5aa8ff;
+  --focus: #5aa8ff;
+  --doing-ring: #ffd23f;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2397a3b6' stroke-width='1.5'/%3E%3C/svg%3E");
+  --scrim: rgba(0, 0, 0, .6);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .5);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .3);
 }
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -56,6 +86,9 @@ img { max-width: 100%; }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }
 [hidden] { display: none !important; }
+/* Cards sit on the page with the Dial's soft shadow. Rules further down that set their own shadow for a state still win. */
+.card, .panel, .props, .comment-main, .milestone, .side-box, .settings-section, .auth-card, .land-feature, .getting-started,
+.tickets-page .trow, .specs-page .srow, .demos-page .srow { box-shadow: var(--shadow-card); }
 kbd {
   display: inline-block; min-width: 1.6em; padding: 0 .35em; border: 1px solid var(--line); border-bottom-width: 2px;
   border-radius: var(--r-chip); background: var(--panel); font: 600 12px/1.6 var(--sans); text-align: center;
@@ -64,7 +97,7 @@ kbd {
 /* ---------- form controls ---------- */
 input, select, textarea {
   font: inherit; color: var(--ink); background: var(--panel);
-  border: 1px solid var(--line); border-radius: var(--r); padding: 7px 10px; min-width: 0;
+  border: 1px solid var(--edge); border-radius: var(--r); padding: 7px 10px; min-width: 0;
 }
 input::placeholder, textarea::placeholder { color: var(--ink-soft); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px var(--focus); }
@@ -74,12 +107,13 @@ textarea { resize: vertical; line-height: 1.5; }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px;
-  border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); color: var(--ink);
+  border: 1px solid var(--edge); border-radius: var(--r); background: var(--panel); color: var(--ink);
   font: 500 13.5px/1 var(--sans); cursor: pointer; text-decoration: none; white-space: nowrap; flex: none;
 }
-.btn:hover { border-color: var(--ink-soft); }
+.btn:hover { border-color: var(--ink); }
 .btn:disabled { opacity: .5; cursor: default; }
-.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.btn.primary { background: var(--primary); border-color: var(--line-lit); color: var(--on-primary); }
+.btn.primary:hover { border-color: var(--line-lit); }
 .btn.primary:hover:not(:disabled) { opacity: .88; }
 .btn.ghost { background: transparent; border-color: transparent; }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); border-color: transparent; }
@@ -105,7 +139,7 @@ textarea { resize: vertical; line-height: 1.5; }
 }
 .placeholder-btn:hover { border-color: var(--ink-soft); color: var(--ink-soft); }
 
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); padding: 3px; gap: 2px; flex: none; }
+.seg { display: inline-flex; border: 1px solid var(--edge); border-radius: var(--r); background: var(--panel); padding: 3px; gap: 2px; flex: none; }
 .seg button {
   display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border: 0; border-radius: 6px;
   background: transparent; color: var(--ink-soft); font: 500 13px var(--sans); cursor: pointer;
@@ -143,7 +177,7 @@ textarea { resize: vertical; line-height: 1.5; }
 .nav-item:hover { color: var(--ink); }
 .nav-item .badge { margin-left: 0; }
 /* The current section: --focus is lume on the dark ground and navy on the light one, so the line passes 3:1 in both. */
-.nav-item.on { color: var(--ink); font-weight: 600; box-shadow: 0 3px 0 var(--focus); }
+.nav-item.on { color: var(--ink); font-weight: 600; box-shadow: 0 3px 0 var(--line-lit); }
 .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .count { color: var(--ink-soft); font-size: 12px; font-variant-numeric: tabular-nums; }
 .badge {
@@ -154,7 +188,7 @@ textarea { resize: vertical; line-height: 1.5; }
 .menu-btn, .phone-brand, .fab, .foryou-switch, .status-pill { display: none; }
 .app:has(.bulk-bar) .fab { display: none !important; }
 .status-pill {
-  align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 12px; border: 1px solid var(--line); border-radius: 20px;
+  align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 12px; border: 1px solid var(--edge); border-radius: 20px;
   background: var(--panel); color: var(--ink); font: 600 15px var(--sans); cursor: pointer;
 }
 .status-pill .dial { color: inherit; }
@@ -170,7 +204,7 @@ textarea { resize: vertical; line-height: 1.5; }
   display: flex; align-items: center; gap: 12px; margin: 0 14px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px;
   background: var(--panel); color: var(--ink); text-align: left; font-family: var(--sans); cursor: pointer;
 }
-.drawer-ws-mark { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--lume); color: var(--on-lume); font-weight: 700; }
+.drawer-ws-mark { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--lume); color: var(--on-lume); box-shadow: inset 0 0 0 1px var(--line-lit); font-weight: 700; }
 .drawer-ws-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .drawer-ws-text strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-ws-text span { font-size: 13px; color: var(--ink-soft); }
@@ -184,7 +218,7 @@ textarea { resize: vertical; line-height: 1.5; }
 }
 .drawer-item:hover { color: var(--ink); background: var(--hover); }
 .drawer-item.on { background: var(--panel); font-weight: 600; }
-.drawer-item.on .icon { color: var(--lume); }
+.drawer-item.on .icon { color: var(--lume-ink); }
 html.drawer-open { overflow: hidden; }
 
 /* Bottom sheet (phones) */
@@ -202,14 +236,14 @@ html.drawer-open { overflow: hidden; }
   background: none; color: var(--ink); font: 400 17px var(--sans); text-align: left; cursor: pointer;
 }
 .sheet-list button.on { background: var(--panel); }
-.sheet-list button .icon { color: var(--lume); }
+.sheet-list button .icon { color: var(--lume-ink); }
 .sheet-text { flex: 1; display: flex; flex-direction: column; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes slide-in { from { transform: translateX(-100%); } }
 @keyframes slide-up { from { transform: translateY(100%); } }
 .menu a.nav-item { display: flex; padding: 8px 10px; border-radius: var(--r); color: var(--ink); }
 .menu a.nav-item:hover { background: var(--hover); }
-.menu a.nav-item.on { box-shadow: inset 3px 0 0 var(--focus); }
+.menu a.nav-item.on { box-shadow: inset 3px 0 0 var(--line-lit); }
 
 /* ---------- pages ---------- */
 .page { max-width: 1100px; margin: 0 auto; padding: 26px 36px 72px; }
@@ -274,15 +308,15 @@ html.drawer-open { overflow: hidden; }
 .prio.low { color: var(--ink-soft); padding: 0; }
 .due { font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
 .due.today { color: var(--ink); font-weight: 600; }
-.due.overdue { background: var(--lume); color: var(--on-lume); padding: 0 5px; border-radius: var(--r-chip); font-weight: 600; }
+.due.overdue { background: var(--lume); color: var(--on-lume); box-shadow: inset 0 0 0 1px var(--line-lit); padding: 0 5px; border-radius: var(--r-chip); font-weight: 600; }
 .meta-count { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-soft); font-size: 12px; }
 .count-chip { display: inline-block; padding: 0 6px; border-radius: 9px; background: var(--ground); color: var(--ink-soft); font-size: 11.5px; line-height: 18px; white-space: nowrap; }
-.unread-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--lume); box-shadow: 0 0 0 1.5px var(--line-lit); }
+.unread-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--lume); box-shadow: 0 0 0 1.5px var(--lume-ink); }
 
 /* ---------- search ---------- */
 .searchbar {
   position: relative; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 11px; height: 40px;
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--panel); border: 1px solid var(--edge); border-radius: var(--r);
 }
 .searchbar > .icon, .find-label { color: var(--ink-soft); }
 .find-label { font-size: 13px; cursor: text; }
@@ -399,10 +433,13 @@ html.drawer-open { overflow: hidden; }
 .steps { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; min-width: 0; }
 .step {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: 1 1 0; min-width: max-content; min-height: 44px; padding: 0 12px;
-  border: 1px solid var(--line); border-radius: var(--r); background: transparent; color: var(--ink-soft); cursor: pointer;
+  border: 1px solid var(--edge); border-radius: var(--r); background: transparent; color: var(--ink-soft); cursor: pointer;
 }
 .step:hover { border-color: var(--ink-soft); color: var(--ink); }
 .step .dial { color: inherit; }
+/* The tick in the Done glyph is cut out in the colour behind it (see Dial in ui.js). */
+.step.passed, .seg button.on, .chip-btn.on, .palette-list li.on, .foryou-switch a.on { --dial-check: var(--strong); }
+.step.now, .tgroup.lit .tgroup-head, .col.lit .col-head { --dial-check: var(--lume); }
 .step.passed { --doing-ring: var(--on-strong); background: var(--strong); border-color: var(--strong); color: var(--on-strong); }
 .step.now { --doing-ring: var(--on-lume); background: var(--lume); border-color: var(--line-lit); color: var(--on-lume); font-weight: 600; }
 .ticket-grid, .spec-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: start; }
@@ -418,7 +455,7 @@ html.drawer-open { overflow: hidden; }
 .prop-select { padding-right: 24px; }
 .prop-select:hover, .prop-input:hover { border-color: var(--line); background-color: var(--ground); }
 .prop-value .link-btn { margin: 0 0 4px 8px; font-size: 12px; }
-.prop-select.prio-urgent { background-color: var(--lume); color: var(--on-lume); font-weight: 600; }
+.prop-select.prio-urgent { background-color: var(--lume); border-color: var(--line-lit); color: var(--on-lume); font-weight: 600; }
 .url-field { display: flex; align-items: center; width: 100%; gap: 2px; }
 .props-foot { padding-top: 12px; }
 .props-foot p { margin: 0 0 4px; }
@@ -529,7 +566,7 @@ html.drawer-open { overflow: hidden; }
 .chg-label { color: var(--ink-soft); }
 .chg-from { color: var(--ink-soft); }
 .chg-to { color: var(--ink); font-weight: 600; }
-.composer { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-panel); margin-left: 32px; }
+.composer { background: var(--panel); border: 1px solid var(--edge); border-radius: var(--r-panel); margin-left: 32px; }
 .composer:focus-within { border-color: var(--ink); box-shadow: 0 0 0 3px var(--focus); }
 .composer textarea { display: block; width: 100%; min-height: 76px; border: 0; background: transparent; padding: 10px 12px; }
 .composer textarea:focus { box-shadow: none; }
@@ -597,8 +634,8 @@ html.drawer-open { overflow: hidden; }
   width: 24px; height: 24px; margin: 0 3px; padding: 0; border-radius: 50%; cursor: pointer;
   background: var(--sw); border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--ink-soft);
 }
-/* Selected: a thicker focus ring, so it differs in weight as well as colour. */
-.swatch.on { box-shadow: 0 0 0 3px var(--focus); }
+/* Selected: a thicker ring in the text colour, so it differs in weight and never clashes with the swatch. */
+.swatch.on { box-shadow: 0 0 0 3px var(--ink); }
 .markup-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
 .markup-stage { overflow: auto; padding: 28px; background: var(--grid), var(--ground); }
 /* An outline, not a border, so the image and the drawing layer keep the same box; it shows the edge of a white or a dark screenshot. */
@@ -717,7 +754,7 @@ html.drawer-open { overflow: hidden; }
 }
 /* Scoped to the demo editor: the sign-in code field shares the class name. */
 .demo-split .code-input {
-  display: block; width: 100%; height: 100%; padding: 14px 16px; resize: none; border: 1px solid var(--line); border-radius: var(--r-panel);
+  display: block; width: 100%; height: 100%; padding: 14px 16px; resize: none; border: 1px solid var(--edge); border-radius: var(--r-panel);
   font: 12.5px/1.6 var(--mono); white-space: pre; overflow: auto; tab-size: 2; background: var(--panel); color: var(--ink);
 }
 .demo-split .code-input:focus { border-color: var(--ink); box-shadow: 0 0 0 3px var(--focus); }
@@ -775,7 +812,7 @@ html.drawer-open { overflow: hidden; }
 .settings-nav { position: sticky; top: 24px; display: flex; flex-direction: column; gap: 2px; }
 .settings-nav a { padding: 7px 12px; border-inline-start: 3px solid transparent; color: var(--ink-soft); text-decoration: none; }
 .settings-nav a:hover { color: var(--ink); }
-.settings-nav a[aria-current] { color: var(--ink); font-weight: 600; border-inline-start-color: var(--focus); }
+.settings-nav a[aria-current] { color: var(--ink); font-weight: 600; border-inline-start-color: var(--line-lit); }
 .settings-section { padding: 20px; margin-bottom: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-panel); scroll-margin-top: 64px; }
 .settings-section > h2 { font: 600 21px var(--sans); margin-bottom: 5px; }
 .settings-section > p.muted { margin-bottom: 14px; }
@@ -860,7 +897,7 @@ html.drawer-open { overflow: hidden; }
 .trow:hover .trow-status .dial, .trow.selecting .trow-status .dial, .trow.selected .trow-status .dial { display: none; }
 .trow.selected { background: var(--panel-lit); border-color: var(--line-lit); }
 .trow.selected .trow-check { background: var(--strong); border-color: var(--strong); color: var(--on-strong); }
-.trow.cursor { border-color: var(--line-lit); box-shadow: inset 4px 0 0 var(--line-lit); }
+.trow.cursor { border-color: var(--focus); box-shadow: inset 4px 0 0 var(--focus); }
 .bulk-bar {
   position: sticky; bottom: 12px; z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   margin-top: 14px; padding: 8px 10px; background: var(--strong); color: var(--on-strong); border-radius: var(--r-panel); box-shadow: var(--shadow);
@@ -973,7 +1010,7 @@ html.drawer-open { overflow: hidden; }
 .templates-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .templates-row .field-label { margin-right: 4px; }
 .chip-btn {
-  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r);
+  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid var(--edge); border-radius: var(--r);
   background: var(--panel); color: var(--ink); font: 500 13px var(--sans); cursor: pointer;
 }
 .chip-btn:hover { border-color: var(--ink-soft); }
@@ -1057,7 +1094,7 @@ a.chip-btn { text-decoration: none; }
   .fab {
     position: fixed; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); z-index: 25; display: flex; align-items: center; gap: 8px;
     height: 56px; padding: 0 22px 0 18px; border-radius: 28px; background: var(--lume); color: var(--on-lume); font: 600 16px var(--sans);
-    text-decoration: none; box-shadow: 0 8px 24px color-mix(in srgb, #000 45%, transparent);
+    text-decoration: none; box-shadow: inset 0 0 0 1px var(--line-lit), var(--shadow);
   }
   .fab:hover { color: var(--on-lume); }
   .main { padding-bottom: var(--fab); }
@@ -1068,7 +1105,7 @@ a.chip-btn { text-decoration: none; }
     .typing .fab { display: none; }
   }
   /* For you: Needs you (inbox) and My tickets (my work) side by side. */
-  .foryou-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; margin: 0 0 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+  .foryou-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 3px; margin: 0 0 16px; border-radius: 12px; background: var(--panel); border: 1px solid var(--edge); }
   .foryou-switch a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 9px; color: var(--ink); text-decoration: none; font-weight: 500; }
   .foryou-switch a.on { background: var(--strong); color: var(--on-strong); font-weight: 600; }
   .foryou-switch a.on .badge { box-shadow: none; }
@@ -1116,8 +1153,8 @@ a.chip-btn { text-decoration: none; }
   /* Settings: the section list stacks above as a wrapping row of chips. */
   .settings-layout { display: block; }
   .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
-  .settings-nav a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r); }
-  .settings-nav a[aria-current] { border-color: var(--focus); }
+  .settings-nav a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid var(--edge); border-radius: var(--r); }
+  .settings-nav a[aria-current] { border-color: var(--line-lit); box-shadow: inset 0 0 0 1px var(--line-lit); }
   .settings-section { padding: 16px 14px; }
 }
 @media (max-width: 700px) {
