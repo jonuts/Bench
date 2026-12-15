@@ -1,12 +1,13 @@
 // First-run setup, sign in, and invite links. No passwords: a code by email,
-// or Google. (Passwords only remain until email or Google is set up on the
+// or Google, and inside the iOS app Sign in with Apple too. (Passwords only remain until email or Google is set up on the
 // server, so nobody is locked out in between.)
 
 import { html, useEffect, useRef, useState } from 'preact';
 import { get, post } from '../api.js';
 import { getState, go, setState, useRoute } from '../store.js';
 import { ErrorNote, Loading, toast } from '../ui.js';
-import { appGoogleSignIn, isApp } from '../native.js';
+import { appAppleSignIn, appGoogleSignIn, appHasApple, isApp } from '../native.js';
+import { afterAppleRefusal } from '../first-screen.js';
 import { CONTACT } from './landing.js';
 
 function AuthCard({ title, lead, children }) {
@@ -44,6 +45,38 @@ function GoogleButton({ intent, extra = {}, label = 'Continue with Google' }) {
     } catch (err) { toast(err.message, 'error'); }
   };
   return html`<a class="btn wide google-btn" href=${`/api/auth/google?${q}`} onClick=${inApp}><${GoogleG} /> ${label}</a>`;
+}
+
+// Sign in with Apple is offered inside the iOS app only: when the server has it
+// switched on and this build of the app has Apple's sheet.
+function useApple(auth) {
+  const [on, setOn] = useState(false);
+  useEffect(() => { if (isApp && auth?.apple) appHasApple().then(setOn, () => {}); }, [auth?.apple]);
+  return on;
+}
+
+// U+F8FF is the Apple logo in Apple's system font; the button only ever shows on an iPhone.
+const APPLE_LOGO = '\uF8FF';
+
+// Apple's own wording only: "Sign in with Apple", "Sign up with Apple" or "Continue with Apple".
+function AppleButton({ intent, extra = {}, label = 'Sign in with Apple' }) {
+  const [busy, setBusy] = useState(false);
+  const here = location.hash;
+  const next = intent === 'login' && /^#\/(?!(login|signup|setup|invite)\b)/.test(here) ? '/' + here : '/#/me';
+  const start = async () => {
+    setBusy(true);
+    try {
+      const to = await appAppleSignIn({ intent, next, ...extra });
+      if (to) { location.replace(to); location.reload(); return; }
+    } catch (err) {
+      // New here and tapped "Sign in": take them to sign-up instead of leaving them at an error.
+      const to = afterAppleRefusal({ code: err.data?.code, intent, signup: Boolean(authOf().signup) });
+      if (to) { toast('There’s no Bench account for this Apple ID yet. Name a workspace to start one.'); go(to); }
+      else toast(err.message, 'error');
+    }
+    setBusy(false);
+  };
+  return html`<button type="button" class="btn wide apple-btn" disabled=${busy} onClick=${start}><span class="apple-logo" aria-hidden="true">${APPLE_LOGO}</span> ${label}</button>`;
 }
 
 const Or = () => html`<div class="auth-or"><span>or</span></div>`;
@@ -104,6 +137,7 @@ const routeError = (route) => (route?.query.get('error') ? { message: route.quer
 export function SetupPage() {
   const route = useRoute();
   const auth = authOf();
+  const apple = useApple(auth);
   const [v, bind] = useForm({ name: '', email: '', password: '', workspace_name: 'Lug to Lug', site_url: 'https://microbrands.store' });
   const [error, setError] = useState(routeError(route));
   const [busy, setBusy] = useState(false);
@@ -133,8 +167,9 @@ export function SetupPage() {
   return html`<${AuthCard} title="Set up Bench" lead="You’re the first one here, so this creates the owner account. Afterwards you can invite your partner from Settings.">
     <div class="form">${wsFields}</div>
     <${ErrorNote} error=${error} />
+    ${apple && html`<${AppleButton} intent="setup" extra=${{ workspace_name: v.workspace_name, site_url: v.site_url }} label="Continue with Apple" />`}
     ${auth.google && html`<${GoogleButton} intent="setup" extra=${{ workspace_name: v.workspace_name, site_url: v.site_url }} />`}
-    ${auth.google && auth.email && html`<${Or} />`}
+    ${(auth.google || apple) && auth.email && html`<${Or} />`}
     ${auth.email && html`<${CodeForm} sendPath="/setup/code"
       before=${html`<label class="field"><span class="field-label">Your name</span><input autocomplete="name" required dir="auto" ...${bind('name')} /></label>`}
       verify=${async ({ email, code }) => done(await post('/setup', { ...v, email, code }))} />`}
@@ -143,6 +178,7 @@ export function SetupPage() {
 
 export function SignupPage({ route }) {
   const auth = authOf();
+  const apple = useApple(auth);
   const [v, bind] = useForm({ name: '', workspace_name: '', site_url: '' });
   const [error] = useState(routeError(route));
   useEffect(() => { document.title = 'Create a workspace · Bench'; }, []);
@@ -160,9 +196,10 @@ export function SignupPage({ route }) {
         <input type="url" placeholder="https://…" ...${bind('site_url')} /></label>
     </div>
     <${ErrorNote} error=${error} />
-    ${auth.google && html`<div class=${ready ? '' : 'disabled-wrap'} title=${ready ? '' : 'Name your workspace first'}>
-      <${GoogleButton} intent="signup" extra=${{ workspace_name: v.workspace_name, site_url: v.site_url }} label="Sign up with Google" /></div>`}
-    ${auth.google && auth.email && html`<${Or} />`}
+    ${(auth.google || apple) && html`<div class=${ready ? '' : 'disabled-wrap'} title=${ready ? '' : 'Name your workspace first'}>
+      ${apple && html`<${AppleButton} intent="signup" extra=${{ workspace_name: v.workspace_name, site_url: v.site_url }} label="Sign up with Apple" />`}
+      ${auth.google && html`<${GoogleButton} intent="signup" extra=${{ workspace_name: v.workspace_name, site_url: v.site_url }} label="Sign up with Google" />`}</div>`}
+    ${(auth.google || apple) && auth.email && html`<${Or} />`}
     ${auth.email && html`<${CodeForm} sendPath="/signup/code" verifyLabel="Create workspace"
       before=${html`<label class="field"><span class="field-label">Your name</span><input autocomplete="name" dir="auto" ...${bind('name')} /></label>`}
       verify=${async ({ email, code }) => {
@@ -176,6 +213,7 @@ export function SignupPage({ route }) {
 
 export function LoginPage({ route }) {
   const auth = authOf();
+  const apple = useApple(auth);
   const [v, bind] = useForm({ email: '', password: '' });
   const [error, setError] = useState(routeError(route));
   const [busy, setBusy] = useState(false);
@@ -201,10 +239,11 @@ export function LoginPage({ route }) {
         <p class="hint">Forgot your password? Your partner can make you a reset link in Settings.</p>
       </form><//>`;
   }
-  return html`<${AuthCard} title="Sign in" lead="No passwords: use Google, or get a one-time code by email.">
+  return html`<${AuthCard} title="Sign in" lead=${apple ? 'No passwords: use Apple or Google, or get a one-time code by email.' : 'No passwords: use Google, or get a one-time code by email.'}>
     <${ErrorNote} error=${error} />
+    ${apple && html`<${AppleButton} intent="login" />`}
     ${auth.google && html`<${GoogleButton} intent="login" />`}
-    ${auth.google && auth.email && html`<${Or} />`}
+    ${(auth.google || apple) && auth.email && html`<${Or} />`}
     ${auth.email && html`<${CodeForm} sendPath="/login/code" verify=${async ({ email, code }) => finish(await post('/login/verify', { email, code }))} />`}
     ${auth.signup && html`<p class="hint auth-switch">New to Bench? <a href="#/signup">Create a workspace</a></p>`}
   <//>`;
@@ -218,6 +257,7 @@ export function InvitePage({ token }) {
   const [error, setError] = useState(routeError(route));
   const [busy, setBusy] = useState(false);
   const [existing, setExisting] = useState(false);
+  const appleReady = useApple(info?.auth);
   useEffect(() => {
     get(`/invite/${encodeURIComponent(token || '')}`).then(setInfo, setLoadError);
   }, [token]);
@@ -229,6 +269,7 @@ export function InvitePage({ token }) {
   }
   if (!info) return html`<div class="boot"><${Loading} /></div>`;
   const auth = info.auth || { password: true };
+  const apple = appleReady && auth.apple;
   if (info.kind === 'reset') {
     if (!auth.password) {
       return html`<${AuthCard} title="No password needed" lead="Bench doesn’t use passwords any more. Sign in with Google or a code sent to your email.">
@@ -264,8 +305,9 @@ export function InvitePage({ token }) {
   }
   return html`<${AuthCard} title=${`Join ${info.workspace_name} on Bench`} lead="Use Google, or confirm your email with a code. If you already use Bench, use the same email and you’ll simply be added.">
     <${ErrorNote} error=${error} />
+    ${apple && html`<${AppleButton} intent="invite" extra=${{ token }} label="Continue with Apple" />`}
     ${auth.google && html`<${GoogleButton} intent="invite" extra=${{ token }} label="Join with Google" />`}
-    ${auth.google && auth.email && html`<${Or} />`}
+    ${(auth.google || apple) && auth.email && html`<${Or} />`}
     ${auth.email && html`<${CodeForm} sendPath=${`/invite/${encodeURIComponent(token)}/code`} buttonLabel="Email me a code"
       onSent=${(r) => setExisting(!!r.existing)}
       before=${html`<label class="field"><span class="field-label">Your name</span><input autocomplete="name" dir="auto" ...${bind('name')} />

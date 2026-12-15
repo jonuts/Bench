@@ -5,7 +5,8 @@
 #      (Issuer ID, Key ID and the .p8 file; role App Manager). Used to upload to TestFlight.
 #   2. codemagic.yaml settings → Code signing identities:
 #      - iOS provisioning profiles: an App Store profile for com.honeytech.bench, made after Push
-#        Notifications was switched on for that App ID (uploaded as "bench").
+#        Notifications and Sign in with Apple were switched on for that App ID (uploaded as
+#        "bench"). The app asks for both, so a profile made before either was on won't sign it.
 #      - iOS certificates: the Apple Distribution certificate (.p12) that profile was made with.
 #      ios_signing below picks both up by bundle id and distribution type.
 #   3. The app record com.honeytech.bench exists in App Store Connect.

@@ -27,7 +27,11 @@
     "test:perf": "node scripts/perf-test.mjs",
     "test:refresh": "node scripts/refresh-test.mjs",
     "test:apns": "node scripts/apns-test.mjs",
-    "test:app-signin": "node scripts/app-signin-test.mjs"
+    "test:app-signin": "node scripts/app-signin-test.mjs",
+    "test:apple-signin": "node --no-warnings scripts/apple-signin-test.mjs",
+    "test:google-signin": "node --no-warnings scripts/google-signin-test.mjs",
+    "test:review-login": "node --no-warnings scripts/review-login-test.mjs",
+    "test:first-screen": "node --no-warnings scripts/first-screen-test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

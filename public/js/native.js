@@ -2,7 +2,7 @@
 // In a browser `isApp` is false and nothing here runs. The shell injects
 // window.Capacitor; we talk to its plugins directly (no @capacitor/core).
 //   PushNotifications: the official plugin (APNs device token, taps).
-//   BenchApp: our own small plugin in ios-app (system sign-in sheet, build info).
+//   BenchApp: our own small plugin in ios-app (system sign-in sheet, Sign in with Apple, build info).
 
 import { api, post } from './api.js';
 
@@ -87,6 +87,38 @@ export async function appGoogleSignIn(params) {
   const r = await post('/auth/app', { code: back.searchParams.get('code'), verifier });
   return r.next || '/#/me';
 }
+
+// Sign in with Apple: the app shows Apple's own sheet and hands back the identity
+// token, which Bench's server checks. Apple gets the hash of a nonce made here and
+// the server gets the nonce itself, so a token can't be reused for another attempt.
+// Returns where to go next, or null if the sheet was closed.
+export async function appAppleSignIn(params) {
+  const nonce = randomString(32);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(nonce)));
+  const hashed = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+  let got;
+  try {
+    got = await call('BenchApp', 'appleSignIn', { nonce: hashed });
+  } catch (e) {
+    if (/cancel/i.test(e?.message || '')) return null;
+    throw e;
+  }
+  // Apple gives the name only the first time an Apple ID is used with Bench. Keep it
+  // until an account exists, in case that first try was "Sign in" and sign-up follows.
+  if (got.name) stash.set(got.name);
+  const r = await post('/auth/apple', { ...params, identity_token: got.identityToken, code: got.code, name: got.name || stash.get(), nonce });
+  stash.clear();
+  return r.next || '/#/me';
+}
+const NAME_KEY = 'bench:apple-name';
+const stash = {
+  get() { try { return sessionStorage.getItem(NAME_KEY) || ''; } catch { return ''; } },
+  set(v) { try { sessionStorage.setItem(NAME_KEY, v); } catch { /* storage off */ } },
+  clear() { try { sessionStorage.removeItem(NAME_KEY); } catch { /* storage off */ } },
+};
+
+// Builds of the app from before Sign in with Apple have no sheet to show.
+export const appHasApple = async () => Boolean((await call('BenchApp', 'info').catch(() => ({}))).apple);
 
 function randomString(n) {
   const a = crypto.getRandomValues(new Uint8Array(n));

@@ -7,6 +7,7 @@ import {
 } from '../auth.js';
 import { isAdmin } from '../errors.js';
 import { AGENT_EMAIL, addAgent, createWorkspace, getMembers, logActivity, useMemberships, wsKey } from '../db.js';
+import { appleName, keepAppleToken, revokeAppleTokens, verifyApple } from '../apple.js';
 import { emailConfigured, sendInviteEmail } from '../notify.js';
 import { authMethods, checkCode, clearGoogleCookie, googleFinish, googleIntent, googleStart, safeNext, sendCode } from '../login.js';
 import {
@@ -141,6 +142,39 @@ function toApp(c, params) {
   return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store', 'set-cookie': clearGoogleCookie(c) } });
 }
 
+// Google or Apple has told us who this is: do what they came for (sign in, sign
+// up, set up the first account, or accept an invite). Sets intent.next where the
+// flow has its own landing page. `noAccount` is what to say when someone signs in
+// who has no account (the error is marked no_account so the page can offer sign-up).
+async function enter(c, intent, { email, name, noAccount }) {
+  const db = c.env.DB;
+  let userId;
+  let wsId = null;
+  if (intent.kind === 'signup') {
+    ({ userId, wsId } = await signUp(c, { name, email, workspace_name: intent.workspace_name, site_url: intent.site_url }));
+    intent.next = `/#/me?welcome=1&ws=${wsId}`;
+  } else if (intent.kind === 'setup') {
+    ({ userId, wsId } = await createOwner(c, { name, email, workspace_name: intent.workspace_name, site_url: intent.site_url }));
+  } else if (intent.kind === 'invite') {
+    const inv = await liveInvite(db, intent.token);
+    userId = await acceptInvite(c, inv, { email, name });
+    wsId = inv.workspace_id;
+    intent.next = `/#/me?ws=${wsId}`;
+  } else {
+    const u = await first(db, `SELECT id FROM users WHERE email = ? AND disabled = 0 AND kind = 'person'`, email);
+    if (!u) {
+      throw new HttpError(400, noAccount || `There’s no Bench account for ${email}. Ask for an invite link, or sign in with the email you were invited with.`, { code: 'no_account' });
+    }
+    userId = u.id;
+  }
+  if (wsId) {
+    c.user = await first(db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, userId);
+    await useMemberships(c, wsId);
+    await logActivity(c, { verb: 'joined', type: 'member', targetId: userId, title: c.user.name });
+  }
+  return { userId, wsId };
+}
+
 async function signedIn(c, userId, preferWs) {
   c.user = await first(c.env.DB, `SELECT ${USER_COLS} FROM users WHERE id = ?`, userId);
   await useMemberships(c, preferWs);
@@ -245,31 +279,7 @@ export default function (route) {
     try {
       const g = await googleFinish(c);
       intent = g.intent;
-      let userId;
-      let wsId = null;
-      if (intent.kind === 'signup') {
-        ({ userId, wsId } = await signUp(c, { name: g.name || g.email.split('@')[0], email: g.email, workspace_name: intent.workspace_name, site_url: intent.site_url }));
-        intent.next = `/#/me?welcome=1&ws=${wsId}`;
-      } else if (intent.kind === 'setup') {
-        ({ userId, wsId } = await createOwner(c, { name: g.name || g.email.split('@')[0], email: g.email, workspace_name: intent.workspace_name, site_url: intent.site_url }));
-      } else if (intent.kind === 'invite') {
-        const inv = await liveInvite(db, intent.token);
-        userId = await acceptInvite(c, inv, { email: g.email, name: g.name || g.email.split('@')[0] });
-        wsId = inv.workspace_id;
-        intent.next = `/#/me?ws=${wsId}`;
-        c.user = await first(db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, userId);
-        await useMemberships(c, wsId);
-        await logActivity(c, { verb: 'joined', type: 'member', targetId: userId, title: c.user.name });
-      } else {
-        const u = await first(db, `SELECT id FROM users WHERE email = ? AND disabled = 0 AND kind = 'person'`, g.email);
-        if (!u) throw bad(`There’s no Bench account for ${g.email}. Ask for an invite link, or sign in with the email you were invited with.`);
-        userId = u.id;
-      }
-      if (intent.kind === 'setup' || intent.kind === 'signup') {
-        c.user = await first(db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, userId);
-        await useMemberships(c, wsId);
-        await logActivity(c, { verb: 'joined', type: 'member', targetId: userId, title: c.user.name });
-      }
+      const { userId } = await enter(c, intent, { email: g.email, name: g.name || g.email.split('@')[0] });
       if (intent.app) {
         // The session belongs in the app's web view, not in this browser sheet.
         const code = randomToken(32);
@@ -307,6 +317,34 @@ export default function (route) {
     if (!c.user) throw new HttpError(400, 'That sign-in expired. Try again.');
     await useMemberships(c, null);
     return json({ ...(await sessionPayload(c)), next: row.next }, 200, { 'set-cookie': await createSession(c, row.user_id) });
+  }, { public: true });
+
+  // ---- Apple (iOS app) ----
+  // The app shows Apple's sheet itself and posts what it got: the identity token,
+  // the nonce it made for this attempt, Apple's one-time code, the name (first
+  // time only) and what the person was doing (intent, as for Google).
+  route('POST', '/api/auth/apple', async (c) => {
+    const db = c.env.DB;
+    await rateLimit(db, 'apple-login:' + clientIp(c), 30, 15 * 60, 'sign-in attempts');
+    const b = await readJson(c);
+    const who = await verifyApple(c, b.identity_token, b.nonce);
+    // An Apple ID that has signed in before opens the same account, even if its email has changed since.
+    const linked = await first(db,
+      `SELECT u.id, u.email FROM apple_ids a JOIN users u ON u.id = a.user_id WHERE a.sub = ? AND u.disabled = 0 AND u.kind = 'person'`, who.sub);
+    const email = linked?.email || who.email;
+    if (!email) throw bad('Apple didn’t share an email for this Apple ID, so Bench can’t tell whose account this is.');
+    const intent = { kind: ['signup', 'setup', 'invite'].includes(b.intent) ? b.intent : 'login', next: safeNext(b.next) };
+    if (intent.kind === 'invite') intent.token = b.token;
+    if (intent.kind === 'setup' || intent.kind === 'signup') { intent.workspace_name = b.workspace_name; intent.site_url = b.site_url; }
+    // No email in the message: with "Hide My Email" it is an address they have never seen.
+    const { userId, wsId } = await enter(c, intent, { email, name: appleName(b.name, email), noAccount: 'There’s no Bench account for this Apple ID yet.' });
+    await run(db, `INSERT INTO apple_ids (sub, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT(sub) DO UPDATE SET user_id = excluded.user_id`,
+      who.sub, userId, now());
+    const kept = keepAppleToken(c.env, who.sub, b.code);
+    if (c.ctx?.waitUntil) c.ctx.waitUntil(kept); else await kept;
+    c.user = await first(db, `SELECT ${USER_COLS} FROM users WHERE id = ?`, userId);
+    await useMemberships(c, wsId);
+    return json({ ...(await sessionPayload(c)), next: safeNext(intent.next) }, 200, { 'set-cookie': await createSession(c, userId) });
   }, { public: true });
 
   route('POST', '/api/login', async (c) => {
@@ -474,6 +512,7 @@ export default function (route) {
     const b = await readJson(c).catch(() => ({}));
     if (String(b.confirm_email ?? '').trim().toLowerCase() !== String(c.user.email).toLowerCase()) throw bad('Type your email exactly to delete your account');
     const uid = c.user.id;
+    const appleTokens = (await all(db, `SELECT refresh_token FROM apple_ids WHERE user_id = ? AND refresh_token != ''`, uid)).map((r) => r.refresh_token);
     const statements = [];
     const fileIds = [];
     for (const s of await accountPlan(c)) {
@@ -486,7 +525,7 @@ export default function (route) {
       }
     }
     statements.push(
-      ...['workspace_members', 'sessions', 'api_tokens', 'oauth_grants', 'oauth_codes', 'push_subs', 'apns_devices', 'notifications', 'ticket_reads']
+      ...['workspace_members', 'sessions', 'api_tokens', 'oauth_grants', 'oauth_codes', 'push_subs', 'apns_devices', 'apple_ids', 'notifications', 'ticket_reads']
         .map((t) => stmt(db, `DELETE FROM ${t} WHERE user_id = ?`, uid)),
       stmt(db, `DELETE FROM invites WHERE used_at IS NULL AND (created_by = ? OR user_id = ?)`, uid, uid),
       stmt(db, `DELETE FROM login_codes WHERE email = ?`, c.user.email),
@@ -497,6 +536,9 @@ export default function (route) {
     );
     await db.batch(statements);
     await removeStoredFiles(c, fileIds);
+    // Apple asks that deleting an account also ends its Sign in with Apple link.
+    const revoked = revokeAppleTokens(c.env, appleTokens);
+    if (c.ctx?.waitUntil) c.ctx.waitUntil(revoked); else await revoked;
     c.ws = null; // nothing to mark as changed, and the old workspace may be gone
     return json({ ok: true }, 200, { 'set-cookie': await destroySession(c) });
   }, { anyWs: true, sessionOnly: true });

@@ -5,6 +5,7 @@
 // set up, password sign-in keeps working so nobody gets locked out.
 
 import { checkThrottle, bumpThrottle, clearThrottle, clientIp, hit, rateLimit } from './auth.js';
+import { isAdmin } from './errors.js';
 import { HttpError, b64url, bad, first, now, randomToken, run, sha256hex } from './util.js';
 
 const CODE_MINUTES = 10;
@@ -16,11 +17,25 @@ export const emailOk = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 export function authMethods(env, url) {
   const email = Boolean(env.RESEND_API_KEY && env.EMAIL_FROM) || devCodes(env, url);
   const google = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
-  return { email, google, password: !email && !google, signup: (email || google) && env.SIGNUPS !== 'off' };
+  // Apple is offered inside the iOS app only, beside the others, so it doesn't count toward dropping passwords.
+  return { email, google, apple: Boolean(env.APPLE_APP_ID), password: !email && !google, signup: (email || google) && env.SIGNUPS !== 'off' };
 }
 
 // Local testing only: codes are returned in the response instead of emailed.
 const devCodes = (env, url) => env.LOG_LOGIN_CODES === '1' && ['localhost', '127.0.0.1'].includes(url.hostname);
+
+// ---------- App Review login ----------
+// Apple's reviewer can't read our email, so one demo account can sign in with a
+// fixed code instead of an emailed one: secrets REVIEW_EMAIL and REVIEW_CODE
+// (exactly six digits). Off unless both are set. It only signs in to an account
+// that already exists, and wrong tries are limited like any other code. It never
+// applies to an administrator's address: a fixed code must not guard one.
+function reviewCode(env, email, purpose) {
+  const code = String(env.REVIEW_CODE || '');
+  const demo = String(env.REVIEW_EMAIL || '').trim().toLowerCase();
+  if (purpose !== 'login' || !demo || email !== demo || !/^\d{6}$/.test(code) || isAdmin(env, { email })) return null;
+  return code;
+}
 
 // ---------- email codes ----------
 
@@ -29,6 +44,8 @@ export async function sendCode(c, email, purpose) {
   const db = c.env.DB;
   email = String(email || '').trim().toLowerCase();
   if (!emailOk(email)) throw bad('Enter a valid email');
+  // The demo account's code is fixed, so there is nothing to send (or to give away).
+  if (reviewCode(c.env, email, purpose)) return { sent: true };
   const ip = c.request.headers.get('cf-connecting-ip') || 'local';
   await checkThrottle(db, 'code-ip:' + ip);
   await checkThrottle(db, 'code-mail:' + email);
@@ -62,6 +79,14 @@ export async function checkCode(c, email, code, purpose) {
   code = String(code || '').replace(/\D/g, '');
   // Per-code tries are capped below; this caps one address across every code and email.
   await rateLimit(db, 'verify-ip:' + clientIp(c), 60, 15 * 60, 'code attempts');
+  const fixed = reviewCode(c.env, email, purpose);
+  if (fixed) {
+    const tries = await hit(db, 'verify-mail:' + email, 20, DAY);
+    if (tries.over) throw new HttpError(429, 'Too many wrong codes for this email today. Try again tomorrow.', {}, { 'retry-after': String(tries.retryAfter) });
+    if ((await sha256hex(email + ':' + code)) !== (await sha256hex(email + ':' + fixed))) throw bad('That code isn’t right. Check the latest email.');
+    await run(db, `UPDATE throttle SET count = count - 1 WHERE key = ?`, 'verify-mail:' + email);
+    return email;
+  }
   const row = await first(db, `SELECT * FROM login_codes WHERE email = ? AND purpose = ?`, email, purpose);
   if (!row || row.expires_at < now()) throw bad('That code has expired. Ask for a new one.');
   if (row.attempts >= MAX_TRIES) throw bad('Too many wrong tries. Ask for a new code.');
