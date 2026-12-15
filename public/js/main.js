@@ -25,6 +25,7 @@ import { SettingsPage } from './views/settings.js';
 import { SpecPage, SpecsPage } from './views/specs.js';
 import { NewTicketPage, TicketPage } from './views/ticket.js';
 import { TicketsPage } from './views/tickets.js';
+import { TriagePage } from './views/triage.js';
 
 function NavLink({ href, label, active, badge }) {
   return html`<a class=${'nav-item' + (active ? ' on' : '')} href=${href} aria-current=${active ? 'page' : undefined}>
@@ -156,6 +157,7 @@ function Page({ route }) {
     case 'tickets': return html`<${TicketsPage} route=${route} />`;
     case 't': return html`<${TicketPage} key=${b} id=${Number(b)} />`;
     case 'new': return html`<${NewTicketPage} route=${route} />`;
+    case 'triage': return html`<${TriagePage} />`;
     case 'specs': return b ? html`<${SpecPage} key=${b} id=${Number(b)} route=${route} />` : html`<${SpecsPage} />`;
     case 'demos': return b ? html`<${DemoPage} key=${b} id=${Number(b)} />` : html`<${DemosPage} route=${route} />`;
     case 'screens': return html`<${ScreensPage} route=${route} />`;
@@ -212,7 +214,7 @@ function Shell({ route }) {
   const main = () => [
     html`<${NavLink} key="me" href="#/me" label="My work" active=${section === 'me'} />`,
     html`<${NavLink} key="inbox" href="#/inbox" label="Inbox" active=${section === 'inbox'} badge=${st.pulse.inbox} />`,
-    html`<${NavLink} key="tickets" href=${'#' + ticketsUrl('status:open')} label="Tickets" active=${section === 'tickets' || section === 't' || section === 'new'} />`,
+    html`<${NavLink} key="tickets" href=${'#' + ticketsUrl('status:open')} label="Tickets" active=${section === 'tickets' || section === 't' || section === 'new' || section === 'triage'} />`,
   ];
   const feedback = st.session.feedback_enabled && html`<button class="icon-btn topbar-feedback" title="Send feedback" aria-label="Send feedback" onClick=${() => setState({ feedback: true })}><${Icon} name="circle-help" size=${19} /></button>`;
   return html`<div class=${'app' + (wide ? ' wide' : '')}>
@@ -289,7 +291,7 @@ function App() {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.target.closest('input, textarea, select, [contenteditable], .markup, .modal, .modal-back')) return;
+      if (e.target.closest('input, textarea, select, [contenteditable], .markup, .modal, .modal-back, .triage')) return;
       if (chord && Date.now() - chord < 1200 && GO[e.key]) { e.preventDefault(); chord = 0; go(GO[e.key]); return; }
       chord = 0;
       if (e.key === 'g') { chord = Date.now(); return; }

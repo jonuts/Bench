@@ -28,6 +28,11 @@
   --link-hover: #1f63d6;
   --focus: #1f63d6;
   --doing-ring: #0d1420;  /* the half-filled status glyph: an ink ring, so it shows on white */
+  --ink-2: #363f4f;       /* long helper text */
+  --inset: #e1e6ee;       /* wells and quiet buttons */
+  --pending: #96a1b2;     /* the part of a ring that is up now */
+  --live: #1f63d6;        /* what the app reads back: a status word, the focus ring on a dial */
+  --live-soft: #e3edfd;   /* the pill behind a blue label */
   --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235b6679' stroke-width='1.5'/%3E%3C/svg%3E");
   --scrim: rgba(13, 20, 32, .45);
   --shadow: 0 1px 2px rgba(13, 20, 32, .08), 0 10px 30px rgba(13, 20, 32, .14);
@@ -63,6 +68,11 @@
   --link-hover: #5aa8ff;
   --focus: #5aa8ff;
   --doing-ring: #ffd23f;
+  --ink-2: #cbd3df;
+  --inset: #19202b;
+  --pending: #6f7b8f;
+  --live: #5aa8ff;
+  --live-soft: #13243d;
   --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2397a3b6' stroke-width='1.5'/%3E%3C/svg%3E");
   --scrim: rgba(0, 0, 0, .6);
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 30px rgba(0, 0, 0, .5);
@@ -1337,3 +1347,129 @@ a.chip-btn { text-decoration: none; }
   .composer-bar .inline-select { flex: 1 1 150px; min-width: 0; }
   .composer-bar .inline-select select { flex: 1; min-width: 0; }
 }
+
+/* ---------- triage dial ----------
+   Going through the New tickets one at a time (#/triage, views/triage.js). The Dial's own shapes:
+   round buttons, pills, cards with the soft shadow and no outline. Yellow is what you set and what is
+   done, blue is the status Bench reads back, grey is what is still to come; each also has a word. */
+.triage-card { display: none; }
+@media (max-width: 900px) {
+  .triage-card {
+    display: flex; flex-direction: column; align-items: center; padding: 16px; margin: 0 0 12px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow-card);
+  }
+}
+.triage-hero { position: relative; width: 168px; height: 168px; flex: none; }
+.triage-hero svg, .td-done-ring svg { display: block; width: 100%; height: 100%; }
+.triage-hero-num { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.triage-hero-num b { font: 700 2.75rem/1.05 var(--sans); letter-spacing: -.03em; }
+.triage-hero-num b, .td-done-mid b, .td-num, .td-done-sub, .td-caption { font-variant-numeric: tabular-nums; }
+.triage-hero-num span { font-size: .8125rem; line-height: 1.4; color: var(--ink-soft); }
+.triage-card-line { margin: 10px 0 0; font-size: .875rem; font-weight: 600; color: var(--ink-2); }
+.btn.triage-start { width: 100%; height: 52px; margin-top: 12px; border-radius: 999px; font-size: 1.0625rem; font-weight: 700; }
+
+.triage { position: fixed; inset: 0; z-index: 60; overflow-y: auto; overscroll-behavior: contain; background: var(--ground); color: var(--ink); }
+.triage-col {
+  display: flex; flex-direction: column; width: min(100%, 422px); min-height: 100%; margin: 0 auto;
+  padding: calc(10px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+}
+.triage :is(button, a, .tdial):focus-visible { outline: 3px solid var(--live); outline-offset: 2px; }
+.triage-head { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.triage-title { min-width: 0; }
+.triage-title h1 { font: 700 1.25rem/1.2 var(--sans); letter-spacing: -.01em; }
+.triage-title p { margin: 0; font-size: .8125rem; line-height: 1.4; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-round {
+  display: grid; place-items: center; width: 44px; height: 44px; flex: none; padding: 0; border: 0; border-radius: 50%;
+  background: var(--panel); color: var(--ink); box-shadow: var(--shadow-card); cursor: pointer;
+}
+.td-round.big { width: 56px; height: 56px; }
+.td-round:disabled, .td-commit:disabled, .td-quiet:disabled, .td-pill button:disabled { opacity: .55; cursor: default; }
+.td-pill-slot { display: flex; flex: 1; min-width: 0; }
+.td-pill-slot:empty { display: none; }
+.td-pill {
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 44px; padding: 0 6px 0 16px; border-radius: 999px;
+  background: var(--strong); color: var(--on-strong); box-shadow: var(--shadow);
+}
+.td-pill span { flex: 1; min-width: 0; font-size: .84rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-pill button { height: 44px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: inherit; font-size: .84rem; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.td-note { margin-top: 24px; }
+
+.td-ticket { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding: 12px 16px 14px; background: var(--panel); border-radius: 22px; box-shadow: var(--shadow-card); }
+.td-ticket-meta { display: flex; align-items: center; gap: 8px; min-height: 22px; font-size: .8125rem; color: var(--ink-soft); }
+.td-new { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 6px; border-radius: 999px; background: var(--live-soft); color: var(--live); font-size: .75rem; font-weight: 700; }
+.td-glyph { display: inline-flex; flex: none; }
+.td-new .dial, .td-quiet .dial { color: inherit; }
+.td-kind { padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink-2); font-size: .75rem; font-weight: 600; line-height: 18px; }
+.td-age { margin-left: auto; white-space: nowrap; }
+.td-ticket-title, .td-ticket-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin: 0; overflow-wrap: anywhere; }
+.td-ticket-title { min-height: 2.6em; font: 600 1.0625rem/1.3 var(--sans); }
+.td-ticket-desc { min-height: 2.8em; font-size: .84rem; line-height: 1.4; color: var(--ink-2); }
+.td-ticket-desc.none { color: var(--ink-soft); }
+
+/* The dial is drawn in a 340-unit square; its text is sized against it, so a small phone shows the same picture. */
+.tdial-wrap {
+  position: relative; flex: none; align-self: center; margin-top: 8px; aspect-ratio: 1; container-type: inline-size;
+  width: min(316px, 100vw - 32px, max(220px, 100vh - 430px));
+  width: min(316px, 100vw - 32px, max(220px, 100dvh - 430px));
+}
+.tdial { position: absolute; inset: 0; border-radius: 50%; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tdial svg, .td-small svg { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.td-part { stroke: var(--line); transition: stroke .3s ease; }
+.td-part.done { stroke: var(--line-lit); }
+.td-part.now { stroke: var(--pending); }
+.td-ticks, .td-lvl { stroke: var(--line); }
+.td-knob { fill: var(--line-lit); stroke: var(--ground); }
+.td-main {
+  --doing-ring: var(--line-lit); --dial-check: var(--ground);
+  position: absolute; left: 14%; top: 16%; width: 72%; height: 31%; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1.2cqw; pointer-events: none;
+}
+.td-main-label { font-size: min(13px, 4.1cqw); font-weight: 600; line-height: 1.25; color: var(--ink-soft); }
+.td-main-word { display: flex; align-items: center; gap: 3cqw; color: var(--lume-ink); font: 700 min(44px, 13.9cqw)/1.1 var(--sans); letter-spacing: -.03em; white-space: nowrap; }
+.td-main-word .dial { width: min(30px, 9.5cqw); height: min(30px, 9.5cqw); color: inherit; }
+/* With the glyph beside it the word is a size down, so "Review" stays inside the tick ring. */
+.td-main-word.with-glyph { font-size: min(38px, 12cqw); }
+.td-main-word.with-glyph .dial { width: min(26px, 8.2cqw); height: min(26px, 8.2cqw); }
+.td-bar { width: min(44px, 13.9cqw); height: 4px; border-radius: 2px; background: var(--lume); }
+.td-caption {
+  position: absolute; left: 20%; top: 80%; width: 60%; text-align: center; pointer-events: none;
+  font: 700 min(13px, 4.1cqw)/1.3 var(--sans); letter-spacing: .04em; color: var(--lume-ink);
+}
+.td-small { position: absolute; top: 51.2%; width: 25.9%; height: 25.9%; padding: 0; border: 0; border-radius: 50%; background: var(--panel); color: var(--ink); box-shadow: var(--shadow-card); cursor: pointer; }
+.td-small.priority { left: 21.8%; }
+.td-small.stage { left: 52.4%; }
+.td-lvl.on { stroke: var(--pending); }
+.td-small.on .td-lvl.on { stroke: var(--line-lit); }
+.td-small-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+.td-small-text b { font: 700 min(15px, 4.75cqw)/1.2 var(--sans); }
+.td-small.on .td-small-text b { color: var(--lume-ink); }
+.td-small-text span { font-size: min(10.5px, 3.3cqw); font-weight: 600; line-height: 1.25; color: var(--ink-soft); }
+
+.td-step { display: flex; align-items: center; gap: 12px; margin-top: 6px; padding: 0 6px; }
+.td-step-text { display: flex; flex-direction: column; align-items: center; flex: 1; min-width: 0; text-align: center; }
+.td-step-text b { font-size: .875rem; font-weight: 600; line-height: 1.4; }
+.td-step-text span { font-size: .78rem; line-height: 1.4; color: var(--ink-soft); }
+.td-commit { flex: none; min-height: 60px; margin-top: 10px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--lume); color: var(--on-lume); font: 700 1.125rem/1.2 var(--sans); cursor: pointer; }
+.td-quiet-row { display: flex; gap: 8px; margin-top: 8px; }
+.td-quiet {
+  display: flex; align-items: center; justify-content: center; gap: 8px; flex: 1; min-height: 48px; padding: 0 12px; border: 0; border-radius: 999px;
+  background: var(--inset); color: var(--ink); font: 600 .9375rem/1.2 var(--sans); cursor: pointer;
+}
+.td-quiet.solo { flex: none; margin-top: 8px; }
+
+.td-done-card { display: flex; align-items: center; gap: 18px; margin-top: 10px; padding: 18px 16px; background: var(--panel); border-radius: 28px; box-shadow: var(--shadow-card); }
+.td-done-ring { position: relative; width: 120px; height: 120px; flex: none; }
+.td-done-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--lume-ink); }
+.td-done-mid b { font: 700 2.125rem/1.05 var(--sans); letter-spacing: -.03em; color: var(--ink); }
+.td-done-mid span { font-size: .75rem; line-height: 1.35; color: var(--ink-soft); }
+.td-done-text { min-width: 0; }
+.td-done-text h2 { font: 700 1.375rem/1.2 var(--sans); letter-spacing: -.01em; }
+.td-done-text p { margin: 4px 0 0; font-size: .875rem; line-height: 1.45; color: var(--ink-2); }
+.td-done-list { margin: 12px 0 0; padding: 0; list-style: none; background: var(--panel); border-radius: 22px; box-shadow: var(--shadow-card); overflow: hidden; }
+.td-done-list li { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 14px; border-bottom: 1px solid var(--line); }
+.td-done-list li:last-child { border-bottom: 0; }
+.td-done-row { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.td-done-title { font-size: .9rem; font-weight: 500; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-done-title.wont { color: var(--ink-soft); }
+.td-done-sub { font-size: .75rem; line-height: 1.35; color: var(--ink-soft); }
+.td-spacer { flex: 1; min-height: 14px; }
