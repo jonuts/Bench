@@ -4,7 +4,8 @@ import { html, render, useCallback, useEffect, useRef, useState } from 'preact';
 import { post, setUnauthorizedHandler } from './api.js';
 import './errors.js';
 import { edgeSwipeOn, goBack, listenEdgeSwipe, listenSwipeClose, once, trackDepth } from './gesture.js';
-import { syncAppPush } from './native.js';
+import { signedOutScreen } from './first-screen.js';
+import { isApp, syncAppPush } from './native.js';
 import {
   getState, go, loadSession, pollPulse, refreshLists, setState, switchWorkspace, ticketsUrl, useRoute, useStore,
 } from './store.js';
@@ -314,10 +315,11 @@ function App() {
   }
   if (route.parts[0] === 'invite') return html`<${InvitePage} token=${route.parts[1]} />`;
   if (!st.session) {
-    // Signed-out visitors at the bare address get the landing page; deep links still go to sign-in.
-    if (!st.needsSetup && (!location.hash || location.hash === '#' || location.hash === '#/' || route.parts[0] === 'welcome')) return html`<${LandingPage} />`;
-    if (st.needsSetup) return html`<${SetupPage} />`;
-    return route.parts[0] === 'signup' ? html`<${SignupPage} route=${route} />` : html`<${LoginPage} route=${route} />`;
+    // Signed-out visitors at the bare address get the landing page (sign-in inside the iOS app); deep links still go to sign-in.
+    const screen = signedOutScreen({ isApp, needsSetup: st.needsSetup, hash: location.hash, first: route.parts[0] });
+    if (screen === 'landing') return html`<${LandingPage} />`;
+    if (screen === 'setup') return html`<${SetupPage} />`;
+    return screen === 'signup' ? html`<${SignupPage} route=${route} />` : html`<${LoginPage} route=${route} />`;
   }
   return html`<${Shell} route=${route} />`;
 }

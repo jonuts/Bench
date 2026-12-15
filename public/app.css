@@ -1178,7 +1178,12 @@ a.chip-btn { text-decoration: none; }
 .auth-or { display: flex; align-items: center; gap: 10px; margin: 16px 0 4px; color: var(--ink-soft); font-size: 13px; }
 .auth-or::before, .auth-or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .code-input { font: 600 22px var(--mono); letter-spacing: 6px; text-align: center; }
-.auth-card .error-note + .google-btn { margin-top: 10px; }
+.auth-card .error-note + .google-btn, .auth-card .error-note + .apple-btn { margin-top: 10px; }
+/* Sign in with Apple (iOS app only): Apple's white style for dark backgrounds, the same size as Google's button. */
+.apple-btn { gap: 7px; height: 42px; background: #fff; border-color: #fff; color: #000; font-weight: 600; }
+.apple-btn:hover, .apple-btn:active { background: #e9e9e9; border-color: #e9e9e9; color: #000; }
+.apple-logo { font: 400 19px/1 -apple-system, system-ui; margin-top: -3px; }
+.apple-btn + .google-btn { margin-top: 10px; }
 .auth-legal { text-align: center; font-size: 12.5px; color: var(--ink-soft); margin-top: 14px; }
 .auth-legal a { color: var(--ink-soft); }
 .check-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }

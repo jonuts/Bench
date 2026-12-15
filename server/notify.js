@@ -197,7 +197,7 @@ async function sendWebPush(c, userId) {
 
 export const apnsConfigured = (env) => Boolean(env.APNS_KEY_ID && env.APNS_TEAM_ID && env.APNS_PRIVATE_KEY && env.APNS_TOPIC);
 
-function pemToDer(pem) {
+export function pemToDer(pem) {
   const body = String(pem).replace(/-----[^-]+-----/g, '').replace(/\\n/g, '').replace(/\s+/g, '');
   const bin = atob(body);
   const out = new Uint8Array(bin.length);
