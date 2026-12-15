@@ -327,7 +327,7 @@ export function TriagePage() {
         </svg>
         <div class="td-main">
           <span class="td-main-label">${stageOn ? 'Goes to' : 'Priority'}</span>
-          <span class="td-main-word">${stageOn && html`<${Glyph} status=${STAGES[val.stage]} size=${30} />`}<span>${word}</span></span>
+          <span class=${'td-main-word' + (stageOn ? ' with-glyph' : '')}>${stageOn && html`<${Glyph} status=${STAGES[val.stage]} size=${30} />`}<span>${word}</span></span>
           <span class="td-bar"></span>
         </div>
         <div class="td-caption">Ticket ${idx + 1} of ${n}</div>

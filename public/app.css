@@ -1427,6 +1427,9 @@ a.chip-btn { text-decoration: none; }
 .td-main-label { font-size: min(13px, 4.1cqw); font-weight: 600; line-height: 1.25; color: var(--ink-soft); }
 .td-main-word { display: flex; align-items: center; gap: 3cqw; color: var(--lume-ink); font: 700 min(44px, 13.9cqw)/1.1 var(--sans); letter-spacing: -.03em; white-space: nowrap; }
 .td-main-word .dial { width: min(30px, 9.5cqw); height: min(30px, 9.5cqw); color: inherit; }
+/* With the glyph beside it the word is a size down, so "Review" stays inside the tick ring. */
+.td-main-word.with-glyph { font-size: min(38px, 12cqw); }
+.td-main-word.with-glyph .dial { width: min(26px, 8.2cqw); height: min(26px, 8.2cqw); }
 .td-bar { width: min(44px, 13.9cqw); height: 4px; border-radius: 2px; background: var(--lume); }
 .td-caption {
   position: absolute; left: 20%; top: 80%; width: 60%; text-align: center; pointer-events: none;
