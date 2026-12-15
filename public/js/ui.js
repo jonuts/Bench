@@ -43,14 +43,14 @@ export function Dial({ status, size = 16 }) {
       body = html`<circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.4 2.1" />`;
       break;
     case 'doing':
-      // Lume ring and half on dark; ink ring on light so it still shows on white.
+      // Yellow half in both modes. The ring is yellow on dark and ink on light, so it still shows on white.
       body = html`<circle cx="8" cy="8" r="6.25" fill="none" stroke="var(--doing-ring)" stroke-width="1.5" /><path d="M8 8V3.4A4.6 4.6 0 0 1 8 12.6Z" fill="var(--lume)" stroke="var(--doing-ring)" stroke-width=".8" />`;
       break;
     case 'review':
       body = html`${ring}<path d="M8 8V3.4A4.6 4.6 0 1 1 3.4 8Z" fill="currentColor" stroke="currentColor" stroke-width=".8" />`;
       break;
     case 'done':
-      body = html`<circle cx="8" cy="8" r="7" fill="currentColor" /><path d="M4.9 8.3l2.1 2.1 4.2-4.5" fill="none" stroke="var(--panel)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />`;
+      body = html`<circle cx="8" cy="8" r="7" fill="currentColor" /><path d="M4.9 8.3l2.1 2.1 4.2-4.5" fill="none" stroke="var(--dial-check, var(--panel))" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />`;
       break;
     case 'wontdo':
       body = html`${ring}<path d="M3.9 12.1 12.1 3.9" stroke="currentColor" stroke-width="1.5" />`;
