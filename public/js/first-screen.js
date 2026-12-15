@@ -16,3 +16,11 @@ export function signedOutScreen({ isApp, needsSetup, hash, first }) {
 export function afterAppleRefusal({ code, intent, signup }) {
   return code === 'no_account' && intent === 'login' && signup ? '/signup' : null;
 }
+
+// What the store becomes when someone signs out, deletes their account or is
+// signed out by the server, without the page reloading. The server's list of
+// sign-in methods came with the session, and the sign-in page needs it: without
+// it the page falls back to the old email and password form.
+export function signedOutState(state) {
+  return { session: null, auth: state.session?.auth || state.auth };
+}

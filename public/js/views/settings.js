@@ -3,6 +3,7 @@
 
 import { html, useEffect, useState } from 'preact';
 import { api, del, get, patch, post } from '../api.js';
+import { signedOutState } from '../first-screen.js';
 import { KINDS, PRIORITIES, fullDate, plural } from '../format.js';
 import { afterWorkspaceDeleted, members, pref, refreshLists, refreshTemplates, setPref, setState, settings, useStore, workspace } from '../store.js';
 import { Avatar, ErrorNote, Icon, Modal, clearDrafts, copyText, toast } from '../ui.js';
@@ -546,7 +547,7 @@ function DeleteAccount() {
       await api('/account', { method: 'DELETE', body: { confirm_email: typed } });
       clearDrafts();
       try { for (const k of await caches.keys()) await caches.delete(k); } catch { /* no cache API */ }
-      setState({ session: null });
+      setState(signedOutState);
       location.hash = '#/';
     } catch (err) { setError(err); setBusy(false); }
   };
@@ -785,7 +786,7 @@ export function SettingsPage({ route }) {
       clearDrafts();
       // Don't leave cached pages behind on a shared computer.
       try { for (const k of await caches.keys()) await caches.delete(k); } catch { /* no cache API */ }
-      setState({ session: null });
+      setState(signedOutState);
       location.hash = '#/tickets';
     }}>
       <${Icon} name="log-out" size=${15} /> Sign out</button></p>
