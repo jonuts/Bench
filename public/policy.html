@@ -33,20 +33,20 @@ footer a{color:var(--ink-soft)}
 <body><main>
 <a class="brand" href="/"><img src="/favicon.svg" width="26" height="26" alt=""> Bench</a>
 <h1>Privacy policy</h1>
-<p class="meta">Effective 2 December 2026</p>
+<p class="meta">Effective 15 December 2026</p>
 
-<p>Bench is a project tracker for small teams: tickets, specs, demos and screenshots. It is run by <strong>HoneyTech Solutions, Israel</strong> (“we”). This policy explains what information Bench keeps, why, and what you can do about it. If anything here is unclear, write to <a href="mailto:bench@toranify.com">bench@toranify.com</a>.</p>
+<p>Bench is a project tracker for small teams: tickets, specs, demos and screenshots, on the web at benchpm.win and in the Bench app for iPhone. It is run by <strong>HoneyTech Solutions, Israel</strong> (“we”). This policy explains what information Bench keeps, why, and what you can do about it. If anything here is unclear, write to <a href="mailto:bench@toranify.com">bench@toranify.com</a>.</p>
 
 <div class="box"><strong>The short version.</strong> Bench keeps what you and your team put into it, plus your name and email so you can sign in. We don’t sell it, we don’t show ads, and we don’t use tracking or analytics cookies.</div>
 
 <h2>What we collect</h2>
 <table>
 <tr><th>What</th><th>Why</th></tr>
-<tr><td><strong>Account details:</strong> your name and email address. If you sign in with Google, we receive your name, email address and whether Google has verified that email. Nothing else from your Google account.</td><td>To create your account, sign you in, and show your name to the people you work with.</td></tr>
+<tr><td><strong>Account details:</strong> your name and email address. If you sign in with Google, we receive your name, email address and whether Google has verified that email. Nothing else from your Google account. If you sign in with Apple (in the iPhone app), we receive your email address, or the private relay address Apple makes for you if you choose to hide it, your name the first time you sign in, and an identifier Apple creates for your use of Bench. Nothing else from your Apple account.</td><td>To create your account, sign you in, and show your name to the people you work with.</td></tr>
 <tr><td><strong>Your work:</strong> tickets, comments, specs, demos, milestones, templates, and the screenshots and files you upload.</td><td>This is the service: to store it and show it to the members of your workspace.</td></tr>
 <tr><td><strong>Activity:</strong> who created or changed what, and when; what you’ve read; your notification settings.</td><td>To show the activity feed, unread markers and your inbox.</td></tr>
-<tr><td><strong>Sign-in records:</strong> sign-in sessions, one-time email codes (stored scrambled and deleted after use or 10 minutes), API tokens you create, apps you connect (such as Claude), and the IP address of sign-in attempts.</td><td>To keep you signed in, and to protect accounts from people guessing their way in.</td></tr>
-<tr><td><strong>Push subscriptions:</strong> if you turn on notifications on a device, the address your browser gives us for sending them.</td><td>To deliver the notifications you asked for.</td></tr>
+<tr><td><strong>Sign-in records:</strong> sign-in sessions, one-time email codes (stored scrambled and deleted after use or 10 minutes), API tokens you create, apps you connect (such as Claude), and the IP address of sign-in attempts. If you sign in with Apple, we may also keep a token from Apple whose only use is to end that connection when you delete your account.</td><td>To keep you signed in, and to protect accounts from people guessing their way in.</td></tr>
+<tr><td><strong>Push subscriptions:</strong> if you turn on notifications on a device, the address your browser gives us for sending them or, in the iPhone app, the device token Apple gives the app.</td><td>To deliver the notifications you asked for.</td></tr>
 </table>
 <p>Bench sets one cookie to keep you signed in, plus short-lived cookies used during sign-in. It does not use advertising, analytics or tracking cookies.</p>
 
@@ -56,7 +56,9 @@ footer a{color:var(--ink-soft)}
 <li><strong>Cloudflare</strong> hosts Bench and stores its database and files.</li>
 <li><strong>Resend</strong> sends sign-in codes and, if you turn them on, notification emails.</li>
 <li><strong>Google</strong>, only if you choose “Continue with Google”, confirms who you are.</li>
+<li><strong>Apple</strong>, only if you choose “Sign in with Apple” in the iPhone app, confirms who you are.</li>
 <li><strong>Your browser’s push service</strong> (from Apple, Google or Mozilla, depending on your device) delivers notifications if you turn them on. Bench sends these without any content; your device fetches the details from Bench.</li>
+<li><strong>Apple’s push service</strong> delivers the iPhone app’s notifications if you turn them on there. These carry the notification’s title and text, such as a ticket’s title, so they can be shown on your lock screen.</li>
 </ul>
 <p>Some things go elsewhere only when you or a teammate set them up: a <strong>GitHub</strong> webhook sends commit and pull-request details into Bench; outgoing <strong>webhooks</strong> send workspace updates to the address a member enters (such as Slack); and connecting an app such as <strong>Claude</strong> lets that app read and change your Bench data as you, until you disconnect it in Settings.</p>
 <p>We don’t sell personal information or share it for advertising. We would disclose it only if the law requires it.</p>
@@ -68,10 +70,10 @@ footer a{color:var(--ink-soft)}
 <p>The people in a workspace can see everything in that workspace, including who did what. Being invited to one workspace doesn’t show you anyone’s other workspaces. We (HoneyTech Solutions) can access stored data to run and fix the service, and only for that.</p>
 
 <h2>How long we keep it</h2>
-<p>We keep your account and your workspace’s content for as long as you use Bench. When you delete something in Bench, such as a ticket, file or webhook, it is removed from the live service. Removing someone from their last workspace switches their account off. To have your account deleted entirely, email us; we’ll delete your personal details within 30 days. Things you wrote in a shared workspace may stay there, attributed to a removed account, so your team’s history still makes sense, unless you ask us to remove those too.</p>
+<p>We keep your account and your workspace’s content for as long as you use Bench. When you delete something in Bench, such as a ticket, file or webhook, it is removed from the live service. Removing someone from their last workspace switches their account off. You can delete your account yourself at any time, on the web or in the iPhone app: Settings, then Your account, then Delete account. That removes your name, email address, sign-in records and notification settings straight away, deletes any workspace you were the only member of, and, if you signed in with Apple, ends that connection where we hold a token for it. You can also email us and we’ll delete your account within 30 days. Things you wrote in a workspace you shared with others stay there, attributed to a deleted account, so your team’s history still makes sense, unless you ask us to remove those too.</p>
 
 <h2>Your rights</h2>
-<p>You can see and correct your name and email in Settings, and download a workspace backup at any time. You can also ask us to tell you what we hold about you, correct it, delete it, or stop using it, depending on the law where you live (including Israel’s Privacy Protection Law and, in Europe, the GDPR). Email <a href="mailto:bench@toranify.com">bench@toranify.com</a> and we’ll reply within 30 days. You may also complain to your local data protection authority.</p>
+<p>You can see and correct your name and email in Settings, download a workspace backup at any time, and delete your account in Settings. You can also ask us to tell you what we hold about you, correct it, delete it, or stop using it, depending on the law where you live (including Israel’s Privacy Protection Law and, in Europe, the GDPR). Email <a href="mailto:bench@toranify.com">bench@toranify.com</a> and we’ll reply within 30 days. You may also complain to your local data protection authority.</p>
 
 <h2>Security</h2>
 <p>Bench is served only over HTTPS. Sign-in codes, sessions and tokens are stored scrambled (hashed), sign-in attempts are rate-limited, and files are stored privately and only served to members of their workspace. No system is perfectly secure; if a breach affects your information, we’ll tell you.</p>
