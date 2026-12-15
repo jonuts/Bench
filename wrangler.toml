@@ -11,6 +11,9 @@ compatibility_date = "2025-09-01"
 [vars]
 # Workspace id that receives the in-app "Send feedback" tickets. Leave "" to hide the button.
 FEEDBACK_WORKSPACE_ID = "4"
+# The iOS app's bundle id. Switches on Sign in with Apple inside the app (see README,
+# "Signing in"). Leave "" to switch it off.
+APPLE_APP_ID = "com.honeytech.bench"
 
 [[d1_databases]]
 binding = "DB"

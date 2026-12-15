@@ -4,19 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Terms of service · Bench</title>
-<meta name="theme-color" data-mode="dark" media="(prefers-color-scheme: dark)" content="#101C36">
-<meta name="theme-color" data-mode="light" media="(prefers-color-scheme: light)" content="#EEF1F8">
-<script>
-// Appearance (Settings, saved as bench:theme): applied before first paint. Forcing a mode points both theme-color metas at it.
-function applyTheme(t) {
-  if (t !== 'light' && t !== 'dark') t = '';
-  if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
-  document.querySelectorAll('meta[name=theme-color]').forEach(function (m) {
-    m.media = !t ? '(prefers-color-scheme: ' + m.dataset.mode + ')' : m.dataset.mode === t ? 'all' : 'not all';
-  });
-}
-try { applyTheme(JSON.parse(localStorage.getItem('bench:theme'))); } catch (e) {}
-</script>
+<meta name="theme-color" content="#101C36">
+<meta name="color-scheme" content="dark">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -44,14 +33,14 @@ footer a{color:var(--ink-soft)}
 <body><main>
 <a class="brand" href="/"><img src="/favicon.svg" width="26" height="26" alt=""> Bench</a>
 <h1>Terms of service</h1>
-<p class="meta">Effective 2 December 2026</p>
+<p class="meta">Effective 15 December 2026</p>
 
-<p>These terms are an agreement between you and <strong>HoneyTech Solutions, Israel</strong> (“we”), which runs Bench at benchpm.pages.dev. By using Bench you agree to them. Our <a href="/policy">privacy policy</a> explains how we handle your information.</p>
+<p>These terms are an agreement between you and <strong>HoneyTech Solutions, Israel</strong> (“we”), which runs Bench at benchpm.win and as the Bench app for iPhone. By using Bench you agree to them. Our <a href="/policy">privacy policy</a> explains how we handle your information.</p>
 
 <h2>Your account</h2>
 <ul>
 <li>You need to be at least 16 and give a real email address that you control.</li>
-<li>Keep access to your email and Google account safe: anyone who can read your email or use your Google account can sign in to Bench as you.</li>
+<li>Keep access to your email and to the Google or Apple account you sign in with safe: anyone who can read your email or use that account can sign in to Bench as you.</li>
 <li>You’re responsible for what happens under your account, including what apps you connect to it (such as Claude) do on your behalf, and for API tokens you create.</li>
 </ul>
 
@@ -76,7 +65,7 @@ footer a{color:var(--ink-soft)}
 <p>To the extent the law allows, we aren’t liable for indirect or consequential losses, such as lost profits or lost data, arising from your use of Bench, and our total liability to you is limited to the amount you paid us for Bench in the 12 months before the claim (currently nothing). Nothing in these terms limits liability that can’t be limited by law.</p>
 
 <h2>Ending</h2>
-<p>You can stop using Bench at any time and ask us to delete your account (see the privacy policy). We may end or suspend your access if you seriously or repeatedly break these terms.</p>
+<p>You can stop using Bench at any time, and delete your account yourself in Settings or ask us to (see the privacy policy). We may end or suspend your access if you seriously or repeatedly break these terms.</p>
 
 <h2>Changes</h2>
 <p>We may update these terms. We’ll change the date at the top and, for changes that matter, tell you in Bench or by email before they take effect. If you keep using Bench after that, the new terms apply.</p>

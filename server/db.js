@@ -326,9 +326,34 @@ const V12 = [
        ON CONFLICT (workspace_id, kind) DO UPDATE SET last = MAX(last, excluded.last); END`,
 ];
 
+// V13: native iOS app push (APNs device tokens), next to web push subscriptions.
+const V13 = [
+  `CREATE TABLE IF NOT EXISTS apns_devices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, token TEXT NOT NULL UNIQUE,
+    sandbox INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS apns_devices_user ON apns_devices(user_id)`,
+  // Google sign-in from the iOS app finishes in the system browser, which hands
+  // the app a one-time code; the app's web view trades it (with its PKCE
+  // verifier) for a session of its own.
+  `CREATE TABLE IF NOT EXISTS app_logins (
+    code_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, challenge TEXT NOT NULL, next TEXT NOT NULL,
+    expires_at TEXT NOT NULL)`,
+];
+
+// Sign in with Apple (iOS app). Apple's id for the person (`sub`) is what stays
+// the same if their email changes, so it is what an account is linked by.
+// refresh_token is only kept so the link can be revoked when the account is deleted.
+const V14 = [
+  `CREATE TABLE IF NOT EXISTS apple_ids (
+    sub TEXT PRIMARY KEY, user_id INTEGER NOT NULL, refresh_token TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS apple_ids_user ON apple_ids(user_id)`,
+  // Each identity token is good for one sign-in: its nonce is remembered until the token is too old anyway.
+  `CREATE TABLE IF NOT EXISTS apple_nonces (nonce_hash TEXT PRIMARY KEY, expires_at TEXT NOT NULL)`,
+];
+
 const AFTER = { 11: renumberReferences };
 
-const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12];
+const MIGRATIONS = [V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14];
 
 let ready = false;
 

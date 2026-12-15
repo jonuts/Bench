@@ -147,6 +147,13 @@ uploads a file, saves a spec, asks the connector for the ticket, then deletes th
 (files included). Your other workspaces are only read. If a run stops halfway it names the
 workspace to delete by hand, and the next run lists any left over. It exits non-zero on any failure.
 
+## Tests without wrangler
+
+`npm run test:apple-signin`, `test:google-signin`, `test:review-login` and `test:first-screen`
+run the server inside Node against an in-memory database (`scripts/lib/in-process.mjs`), so
+they need nothing installed beyond Node 22.13 or newer. The other `test:*` scripts talk to
+`wrangler pages dev`.
+
 ## Local development
 
 ```sh
@@ -172,6 +179,23 @@ npm run deploy
 ```
 
 The Workers Free plan includes 10 minutes of browser time a day (at most one capture every 10 seconds), which is plenty for occasional captures.
+
+## Optional: push to the iOS app
+
+The iOS app registers its device with Bench and gets notifications through Apple (APNs).
+Web push keeps working for the installed web app. In the Apple Developer account, make a key
+with **Apple Push Notifications service (APNs)** (Certificates, Identifiers & Profiles → Keys),
+download the `.p8` file once, then:
+
+```sh
+npx wrangler pages secret put APNS_KEY_ID        # the key's 10-character id
+npx wrangler pages secret put APNS_TEAM_ID       # your team id (Membership details)
+npx wrangler pages secret put APNS_PRIVATE_KEY   # paste the whole .p8 file
+npx wrangler pages secret put APNS_TOPIC         # the app's bundle id
+npm run deploy
+```
+
+Without these, iOS devices are skipped and nothing else changes.
 
 ## Security notes
 
@@ -265,6 +289,41 @@ Variables and Secrets, then redeploy.) The same email key also sends notificatio
 
 For local testing, `npx wrangler pages dev --binding LOG_LOGIN_CODES=1` shows codes on screen
 instead of emailing them (this only works on localhost); `npm run test:auth` tests the flow.
+
+**Sign in with Apple** is offered inside the iOS app only, beside Google (Apple's App Store
+rules ask for it in an app that has Google sign-in). The app shows Apple's own sheet and posts
+the identity token to `/api/auth/apple`, which checks it against Apple's public keys. It is on
+when `APPLE_APP_ID` in `wrangler.toml` is the app's bundle id. An account is linked by Apple's
+id for the person, so it keeps working if their Apple ID's email changes; someone who picks
+*Hide My Email* gets an account under Apple's relay address. Three things to do at Apple
+(developer.apple.com → Certificates, Identifiers & Profiles):
+
+1. Identifiers → `com.honeytech.bench` → tick **Sign in with Apple**, then make a fresh App
+   Store provisioning profile and upload it to Codemagic in place of the old one. The app now
+   asks for this capability, so a TestFlight build signed with the old profile fails.
+2. Keys: the key used for push (`APNS_*` below) can carry **Sign in with Apple** too; tick both
+   when you create it. With that, Bench keeps a token for each Apple sign-in and revokes it
+   when the account is deleted, as Apple asks. Without it, sign-in works and nothing is revoked.
+3. Services → *Sign in with Apple for Email Communication*: register the domain and the
+   address in `EMAIL_FROM`, or emails from Bench to Apple's relay addresses are dropped.
+
+`npm run test:apple-signin` tests it (in plain Node, with Apple stubbed).
+
+**A login for App Review.** Apple's reviewer can't read your email, so one demo account can
+sign in with a fixed code and no email. Create the account the normal way (sign up with an
+address you control, put some sample tickets in its workspace), then:
+
+```sh
+npx wrangler pages secret put REVIEW_EMAIL    # the demo account's email
+npx wrangler pages secret put REVIEW_CODE     # exactly six digits
+```
+
+In App Store Connect → App Review Information, give that email as the user name and say in
+the notes: tap *Email me a code*, then enter the six digits. It only signs in to that one
+existing account, wrong tries are limited like any other code, and it is off unless both
+secrets are set. It never works for an address listed in `ADMIN_EMAILS`. Pick an address
+nobody could guess (20 wrong tries lock it for a day). Keep only sample data in that account, and delete the two secrets when you
+no longer need them. `npm run test:review-login` tests it.
 
 ## Notifications
 

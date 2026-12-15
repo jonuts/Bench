@@ -4,7 +4,7 @@
 import { rateLimit } from '../auth.js';
 import { byNumber, logActivity, wsKey } from '../db.js';
 import { hmacHex, sameString } from '../hooks.js';
-import { NOTIFY_DEFAULTS, notifyPrefs, sendPushTo, vapidKeys } from '../notify.js';
+import { NOTIFY_DEFAULTS, apnsConfigured, notifyPrefs, sendPushTo, vapidKeys } from '../notify.js';
 import {
   CLOSED, HttpError, KINDS, PRIORITIES, STATUSES, all, bad, dateOrNull, first, id, json, normalizeTags,
   notFound, now, randomToken, readJson, run, sha256hex, str,
@@ -63,7 +63,7 @@ export default function (route) {
   // ---------- notification settings and web push ----------
   route('GET', '/api/notify', async (c) => {
     const u = await first(c.env.DB, `SELECT notify FROM users WHERE id = ?`, c.user.id);
-    const subs = await first(c.env.DB, `SELECT COUNT(*) AS n FROM push_subs WHERE user_id = ?`, c.user.id);
+    const subs = await first(c.env.DB, `SELECT (SELECT COUNT(*) FROM push_subs WHERE user_id = ?1) + (SELECT COUNT(*) FROM apns_devices WHERE user_id = ?1) AS n`, c.user.id);
     return json({
       prefs: notifyPrefs(u?.notify),
       email_available: Boolean(c.env.RESEND_API_KEY && c.env.EMAIL_FROM),
@@ -98,6 +98,22 @@ export default function (route) {
     return json({ ok: true });
   }, { anyWs: true, sessionOnly: true });
 
+  // The iOS app registers its APNs device token here (from inside its signed-in web view).
+  route('POST', '/api/push/apns', async (c) => {
+    const b = await readJson(c);
+    const token = String(b.token || '').trim().toLowerCase();
+    if (!/^[0-9a-f]{64,200}$/.test(token)) throw bad('That isn’t an APNs device token');
+    await run(c.env.DB, `INSERT INTO apns_devices (user_id, token, sandbox, created_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, sandbox = excluded.sandbox`, c.user.id, token, b.sandbox ? 1 : 0, now());
+    return json({ ok: true, delivering: apnsConfigured(c.env) });
+  }, { anyWs: true, sessionOnly: true });
+
+  route('DELETE', '/api/push/apns', async (c) => {
+    const b = await readJson(c);
+    await run(c.env.DB, `DELETE FROM apns_devices WHERE user_id = ? AND token = ?`, c.user.id, String(b.token || '').trim().toLowerCase());
+    return json({ ok: true });
+  }, { anyWs: true, sessionOnly: true });
+
   route('POST', '/api/push/test', async (c) => {
     // A real inbox item, so the phone has something to show.
     const ws = c.ws;
@@ -105,7 +121,7 @@ export default function (route) {
       `INSERT INTO notifications (user_id, workspace_id, kind, actor_id, target_type, target_id, title, excerpt, created_at)
        VALUES (?, ?, 'test', NULL, 'test', NULL, 'Test notification', 'Notifications are working on this device.', ?)`,
       c.user.id, ws.id, now());
-    await sendPushTo(c, c.user.id);
+    await sendPushTo(c, c.user.id, { title: 'Test notification', body: 'Notifications are working on this device.', url: `${c.url.origin}/#/inbox` });
     return json({ ok: true });
   }, { sessionOnly: true });
 
