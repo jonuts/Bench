@@ -4,7 +4,7 @@ import { html, render, useCallback, useEffect, useRef, useState } from 'preact';
 import { post, setUnauthorizedHandler } from './api.js';
 import './errors.js';
 import { edgeSwipeOn, goBack, listenEdgeSwipe, listenSwipeClose, once, trackDepth } from './gesture.js';
-import { signedOutScreen } from './first-screen.js';
+import { signedOutScreen, signedOutState } from './first-screen.js';
 import { isApp, syncAppPush } from './native.js';
 import {
   getState, go, loadSession, pollPulse, refreshLists, setState, switchWorkspace, ticketsUrl, useRoute, useStore,
@@ -244,7 +244,7 @@ function App() {
   const [bootError, setBootError] = useState(null);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setState({ session: null }));
+    setUnauthorizedHandler(() => setState(signedOutState));
     loadSession().then((sess) => { setBooted(true); pollPulse(); if (sess.user) syncAppPush(); }, (e) => { setBootError(e); setBooted(true); });
   }, []);
 

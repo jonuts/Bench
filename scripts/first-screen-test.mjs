@@ -3,7 +3,8 @@
 // Runs in plain Node:
 //   node scripts/first-screen-test.mjs
 
-import { afterAppleRefusal, signedOutScreen } from '../public/js/first-screen.js';
+import { readFileSync, readdirSync } from 'node:fs';
+import { afterAppleRefusal, signedOutScreen, signedOutState } from '../public/js/first-screen.js';
 import { finish, ok } from './lib/in-process.mjs';
 
 const at = (hash, first, more = {}) => signedOutScreen({ isApp: false, needsSetup: false, hash, first, ...more });
@@ -30,5 +31,22 @@ ok(afterAppleRefusal({ code: 'no_account', intent: 'login', signup: true }) === 
 ok(afterAppleRefusal({ code: 'no_account', intent: 'login', signup: false }) === null, 'unless sign-ups are closed (then the message stands)');
 ok(afterAppleRefusal({ code: undefined, intent: 'login', signup: true }) === null, 'any other refusal stays on the page');
 ok(afterAppleRefusal({ code: 'no_account', intent: 'invite', signup: true }) === null, 'and only from the sign-in page');
+
+console.log('Signing out without reloading the page');
+// The server sends its sign-in methods with the session. The sign-in page reads them
+// from the store's `auth`, and shows the old email and password form when it finds none.
+const codes = { email: true, google: true, apple: true, password: false, signup: true };
+const out = signedOutState({ session: { user: { id: 1 }, auth: codes }, views: [] });
+ok(out.session === null, 'the session is cleared');
+ok(out.auth === codes, 'the sign-in methods the server sent with the session are kept');
+ok(signedOutState({ session: null, auth: codes }).auth === codes, 'someone already signed out keeps the methods they had');
+const newer = { ...codes, google: false };
+ok(signedOutState({ session: { auth: newer }, auth: codes }).auth === newer, 'the session’s methods win over ones from an earlier sign-out');
+ok(signedOutState({ session: null }).auth === undefined, 'nothing is made up when the server never sent any');
+// Every place the front end signs someone out has to go through it.
+const dir = new URL('../public/js/', import.meta.url);
+const files = [...readdirSync(dir), ...readdirSync(new URL('views/', dir)).map((f) => 'views/' + f)].filter((f) => f.endsWith('.js'));
+const bare = files.filter((f) => /setState\(\{\s*session:\s*null\s*\}\)/.test(readFileSync(new URL(f, dir), 'utf8')));
+ok(bare.length === 0, 'no page clears the session on its own and drops the sign-in methods' + (bare.length ? ': ' + bare.join(', ') : ''));
 
 finish();
