@@ -12,6 +12,14 @@
 #   3. The app record com.honeytech.bench exists in App Store Connect.
 #
 # ios-check needs none of that: it compiles for the simulator without signing, on pushes to main.
+#
+# Version and build number: nothing to bump by hand. Every TestFlight build is version
+# 1.0.BUILDNUMBER, so build 11 is 1.0.11. The build number is the newest build Apple has plus one,
+# asked at build time, and ios-app/tools/set-ios-version.mjs sets both numbers in the build's own
+# checkout (the repo keeps 1.0 and 1). The first build numbered this way is 1.0.10, build 10: the
+# earlier build 10 went up as plain 1.0 and keeps that version, and Apple lets an iPhone app use a
+# build number again under another version. In App Store Connect the version on the app's page
+# has to read the same as the build you pick (1.0.10 for build 10).
 
 definitions:
   ios-app: &ios_env
@@ -58,6 +66,8 @@ workflows:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.honeytech.bench
+      vars:
+        BUNDLE_ID: com.honeytech.bench
     triggering:
       events: [tag]
       tag_patterns:
@@ -67,10 +77,19 @@ workflows:
       - *install
       - name: Use the Codemagic signing profiles
         script: xcode-project use-profiles --project ios-app/ios/App/App.xcodeproj
-      - name: Set the build number
+      - name: Set the build number and the version
+        # Any failure here stops the build: a wrong guess would upload under the wrong version.
         script: |
-          sed -i '' -E "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = $((PROJECT_BUILD_NUMBER + 1));/" \
-            ios-app/ios/App/App.xcodeproj/project.pbxproj
+          set -e
+          TOOL=ios-app/tools/set-ios-version.mjs
+          APP_ID=$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_ID")
+          LATEST_VERSION=$(node "$TOOL" --version-for "$LATEST")
+          TAKEN=$(app-store-connect get-latest-testflight-build-number "$APP_ID" --pre-release-version "$LATEST_VERSION")
+          NEXT=$(node "$TOOL" --next "$LATEST" "$TAKEN")
+          VERSION=$(node "$TOOL" "$NEXT" ios-app/ios/App/App.xcodeproj/project.pbxproj)
+          echo "Newest TestFlight build: $LATEST. Builds under version $LATEST_VERSION at Apple: ${TAKEN:-none}. This build: version $VERSION, build $NEXT"
+          grep -E "MARKETING_VERSION|CURRENT_PROJECT_VERSION" ios-app/ios/App/App.xcodeproj/project.pbxproj
       - name: Build the .ipa
         script: |
           xcode-project build-ipa --project ios-app/ios/App/App.xcodeproj --scheme App
