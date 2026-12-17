@@ -31,7 +31,8 @@
     "test:apple-signin": "node --no-warnings scripts/apple-signin-test.mjs",
     "test:google-signin": "node --no-warnings scripts/google-signin-test.mjs",
     "test:review-login": "node --no-warnings scripts/review-login-test.mjs",
-    "test:first-screen": "node --no-warnings scripts/first-screen-test.mjs"
+    "test:first-screen": "node --no-warnings scripts/first-screen-test.mjs",
+    "test:ios-version": "node --no-warnings scripts/ios-version-test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

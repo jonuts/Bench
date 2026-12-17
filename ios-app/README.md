@@ -54,5 +54,21 @@ To try a local server instead of benchpm.win, change `server.url` in
 
 - **ios-check** compiles for the simulator without signing when a change to `ios-app/`
   lands on `main` (not on pull requests). It needs no Apple setup.
-- **ios-testflight** runs on tags like `ios-v1.0.0`. It signs with a Codemagic-managed
-  distribution certificate and uploads to TestFlight. The setup steps are at the top of the file.
+- **ios-testflight** runs on tags like `ios-v1.0.0`, or when started by hand in Codemagic. It
+  signs with a Codemagic-managed distribution certificate and uploads to TestFlight. The setup
+  steps are at the top of the file.
+
+### Version and build number
+
+Nothing is bumped by hand. Every TestFlight build is version `1.0.BUILDNUMBER`: build 11 is
+version 1.0.11, and TestFlight shows it as "1.0.11 (11)". The build asks Apple for the newest
+build number, adds one, and `tools/set-ios-version.mjs` sets both numbers in the build's own
+checkout. Nothing is committed, so the project file keeps 1.0 and 1. To move to 1.1, change
+`VERSION_BASE` in that file.
+
+The first build numbered this way is 1.0.10, build 10. The earlier build 10 went to TestFlight
+as plain 1.0 and keeps that version, and Apple lets an iPhone app use a build number again
+under another version.
+
+In App Store Connect, the version number on the app's page has to read the same as the build
+you pick for review (1.0.10 for build 10). `node scripts/ios-version-test.mjs` checks the tool.
